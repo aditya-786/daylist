@@ -1,12 +1,14 @@
-# Daylist
+# Daylist · Open-source macOS menu bar to-do app
 
-A personal Mac app and menu bar companion that gathers actionable to-dos from the sources you select: Gmail, Slack, Jira (through Atlassian), Google Calendar, and GitHub.
+Daylist turns action items from **Gmail, Slack, Jira Cloud, Google Calendar, and GitHub** into a prioritized to-do list. Use the native Mac app or open the menu bar to see your top five tasks. Each suggestion includes an excerpt and a link to the source.
 
-Daylist runs the interface, task database, and schedule on each Mac. It uses that person’s ChatGPT sign-in and the Codex app-server to read selected sources and find tasks online.
+[Download Daylist for macOS](https://github.com/aditya-786/daylist/releases/latest/download/Daylist.dmg) · [Project website](https://aditya-786.github.io/daylist/) · [Release notes](https://github.com/aditya-786/daylist/releases) · [Plain-text project guide](docs/llms.txt)
+
+Daylist is free and released under the MIT License. It keeps tasks, settings, and refresh schedules on your Mac. Codex uses your ChatGPT sign-in to read approved sources and find action items online.
 
 ## Install and connect
 
-Daylist supports macOS 14 or later on Apple silicon and Intel. Open the DMG, drag **Daylist.app** to **Applications**, then open it from there. The app includes its Python runtime. [Download Daylist.dmg](https://github.com/aditya-786/daylist/releases/latest/download/Daylist.dmg)
+Daylist supports macOS 14 or later on Apple silicon and Intel. Open the DMG, drag **Daylist.app** to **Applications**, then open it from there. The app includes its Python runtime.
 
 The free download is ad-hoc signed. If macOS blocks the first launch, open **System Settings → Privacy & Security → Open Anyway** after trying to open Daylist. [Apple’s guidance for opening apps](https://support.apple.com/en-us/102445)
 

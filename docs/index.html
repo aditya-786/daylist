@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Daylist | Open-source macOS menu bar to-do app</title>
+  <meta name="description" content="Daylist is a free, open-source macOS menu bar to-do app that finds action items in Gmail, Slack, Jira, Google Calendar, and GitHub.">
+  <link rel="canonical" href="https://aditya-786.github.io/daylist/">
+  <link rel="describedby" type="text/plain" href="llms.txt">
+  <link rel="icon" type="image/png" href="daylist-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Daylist">
+  <meta property="og:title" content="Daylist | Open-source macOS menu bar to-do app">
+  <meta property="og:description" content="Turn requests from Gmail, Slack, Jira, Google Calendar, and GitHub into a prioritized to-do list on your Mac.">
+  <meta property="og:url" content="https://aditya-786.github.io/daylist/">
+  <meta property="og:image" content="https://aditya-786.github.io/daylist/daylist-icon.png">
+  <meta property="og:image:alt" content="Daylist’s coral checklist app icon">
+  <meta name="twitter:card" content="summary">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "SoftwareApplication",
+          "@id": "https://aditya-786.github.io/daylist/#app",
+          "name": "Daylist",
+          "url": "https://aditya-786.github.io/daylist/",
+          "description": "An open-source macOS menu bar app that turns action items from Gmail, Slack, Jira Cloud, Google Calendar, and GitHub into a prioritized to-do list.",
+          "applicationCategory": "ProductivityApplication",
+          "operatingSystem": "macOS 14 or later",
+          "softwareRequirements": "Codex and a ChatGPT sign-in for connected sources",
+          "downloadUrl": "https://github.com/aditya-786/daylist/releases/latest/download/Daylist.dmg",
+          "image": "https://aditya-786.github.io/daylist/daylist-icon.png",
+          "license": "https://github.com/aditya-786/daylist/blob/main/LICENSE",
+          "isAccessibleForFree": true,
+          "offers": {
+            "@type": "Offer",
+            "price": 0,
+            "priceCurrency": "USD"
+          }
+        },
+        {
+          "@type": "SoftwareSourceCode",
+          "@id": "https://aditya-786.github.io/daylist/#source",
+          "name": "Daylist source code",
+          "codeRepository": "https://github.com/aditya-786/daylist",
+          "programmingLanguage": ["Swift", "Python"],
+          "license": "https://github.com/aditya-786/daylist/blob/main/LICENSE",
+          "targetProduct": { "@id": "https://aditya-786.github.io/daylist/#app" }
+        }
+      ]
+    }
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <nav class="shell nav-row" aria-label="Main navigation">
+      <a class="wordmark" href="./">Daylist</a>
+      <div class="nav-links">
+        <a href="#sources">Sources</a>
+        <a href="#setup">Setup</a>
+        <a href="https://github.com/aditya-786/daylist">GitHub</a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="shell">
+    <section class="hero" aria-labelledby="title">
+      <div>
+        <h1 id="title">An open-source to-do list for your Mac menu bar</h1>
+        <p class="intro">Daylist gathers action items from Gmail, Slack, Jira, Google Calendar, and GitHub. See what needs attention and open the request right from the task.</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/aditya-786/daylist/releases/latest/download/Daylist.dmg">Download for macOS</a>
+          <a class="button secondary" href="https://github.com/aditya-786/daylist">View source</a>
+        </div>
+        <p class="compatibility">Free · macOS 14 and later · Apple silicon and Intel</p>
+      </div>
+      <img class="app-icon" src="daylist-icon.png" width="384" height="384" alt="" fetchpriority="high">
+    </section>
+
+    <section id="sources">
+      <h2>Find to-dos where work comes in</h2>
+      <dl class="sources">
+        <div><dt>Gmail</dt><dd>Follow up on requests and commitments in received and sent mail.</dd></div>
+        <div><dt>Slack</dt><dd>Find action items in DMs, mentions, and their threads.</dd></div>
+        <div><dt>Jira Cloud</dt><dd>See assigned issues and open actions that need your attention.</dd></div>
+        <div><dt>Google Calendar</dt><dd>Surface preparation and follow-ups tied to upcoming events.</dd></div>
+        <div><dt>GitHub</dt><dd>Keep track of assigned issues and pull request reviews.</dd></div>
+      </dl>
+    </section>
+
+    <section class="workflow">
+      <h2>Start with the five tasks that matter most</h2>
+      <p>The menu bar shows your five highest-priority open tasks from the active list. Use the full app to separate Work, Personal, and custom lists, make rules for incoming tasks, or schedule refreshes for each source.</p>
+    </section>
+
+    <section id="setup" class="setup">
+      <h2>Install and connect</h2>
+      <div class="questions">
+        <div>
+          <h3>What do I need to get started?</h3>
+          <p>Open the DMG and drag Daylist into Applications. Connect your sources using Codex and a ChatGPT sign-in. Daylist detects Codex from ChatGPT for Mac or the standalone CLI. Connector availability depends on your account and workspace.</p>
+          <a href="https://github.com/aditya-786/daylist#install-and-connect">Read the installation guide</a>
+        </div>
+        <div>
+          <h3>Where does my task data live?</h3>
+          <p>Daylist stores your tasks, short source excerpts, and settings on your Mac. It uses Codex to read the sources you enable and review messages online.</p>
+          <a href="https://github.com/aditya-786/daylist#privacy-and-access">Read about privacy and access</a>
+        </div>
+        <div>
+          <h3>Can I build Daylist from source?</h3>
+          <p>Yes. Daylist is written in Swift and Python and distributed under the MIT License. The README covers the build prerequisites, tests, and preview mode.</p>
+          <a href="https://github.com/aditya-786/daylist#development">Read the build guide</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="shell footer">
+    <a href="https://github.com/aditya-786/daylist/blob/main/LICENSE">MIT License</a>
+    <a href="https://github.com/aditya-786/daylist/releases">Releases</a>
+    <a href="https://github.com/aditya-786/daylist/issues">Issues</a>
+    <a href="llms.txt">Plain-text project guide</a>
+  </footer>
+</body>
+</html>
