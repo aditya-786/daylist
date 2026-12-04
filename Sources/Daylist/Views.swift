@@ -175,7 +175,7 @@ struct MainView: View {
     private var subtitle: String? {
         switch store.selectedPage {
         case .connections:
-            return store.needsSetup ? "Sign in, connect your apps, and choose what Daylist scans." : "Choose the apps that supply your to-dos."
+            return store.needsSetup ? "Choose an AI provider and connect the apps Daylist will scan." : "Choose the apps that supply your to-dos."
         case .organization: return "Route incoming to-dos to a list or hide them with a rule."
         default: return nil
         }
@@ -636,7 +636,7 @@ private struct AppUpdateSettings: View {
     }
 }
 
-private struct SettingsCard<Content: View>: View {
+struct SettingsCard<Content: View>: View {
     let title: String
     let symbol: String
     @ViewBuilder let content: Content

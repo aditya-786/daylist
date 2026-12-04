@@ -23,7 +23,7 @@ The Codex connection is shared with Codex: disabling a source in Daylist exclude
 
 ## AI provider
 
-Daylist uses Codex for task extraction by default. Under **Settings → AI provider**, choose **Custom endpoint** to use an OpenAI-compatible Chat Completions provider for task extraction. Codex still handles the connected apps and their sign-ins.
+Daylist uses Codex for task extraction by default. During setup or under **Settings → AI provider**, choose **Custom endpoint** to use an OpenAI-compatible Chat Completions provider. Codex still handles the connected apps and their sign-ins.
 
 | Provider | Base URL | Model |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ Daylist uses Codex for task extraction by default. Under **Settings → AI provi
 
 Enter the base URL and your provider's API key if required, then open the **Model** dropdown. Daylist loads the list from the endpoint and lets you search by model ID. Choose **Enter model ID** in the dropdown if your endpoint provides model IDs separately.
 
-Daylist stores the saved key in macOS Keychain and sends requests only to the configured endpoint. The endpoint receives selected source content for task extraction. Use a model that returns JSON and supports function calling for Jira, Google Calendar, and GitHub.
+After saving, choose **Test connection** to check the selected model with a short sample prompt. Daylist stores the saved key in macOS Keychain and sends requests only to the configured endpoint. During scans, the endpoint receives selected source content for task extraction. Use a model that returns JSON and supports function calling for Jira, Google Calendar, and GitHub.
 
 ## Lists and rules
 

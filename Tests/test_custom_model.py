@@ -83,6 +83,34 @@ class CustomModelTests(unittest.TestCase):
                     CustomAIClient({"baseURL": url, "apiKey": "mock-key"}).list_models()
                 self.assertEqual(requests, [("/models", "Bearer mock-key", {}, "GET")])
 
+    def test_connection_checks_the_selected_model_before_starting_codex(self):
+        limited = completion(content="")
+        limited["choices"][0]["finish_reason"] = "length"
+        url, requests = self.endpoint(
+            (400, {}, {"error": {"message": "Use max_completion_tokens"}}),
+            (200, {}, limited),
+        )
+        result = subprocess.run(
+            [sys.executable, "-B", bridge.__file__, "provider-test", "--codex", "/no-such-codex"],
+            input=json.dumps({"baseURL": url, "apiKey": "mock-key", "model": "chat-model"}),
+            text=True, capture_output=True, check=True, timeout=5,
+        )
+        payload = {
+            "model": "chat-model", "messages": [{"role": "user", "content": "Reply with OK."}], "stream": False,
+        }
+        self.assertEqual(requests, [
+            ("/chat/completions", "Bearer mock-key", {**payload, "max_tokens": 16}, "POST"),
+            ("/chat/completions", "Bearer mock-key", {**payload, "max_completion_tokens": 16}, "POST"),
+        ])
+        self.assertEqual(json.loads(result.stdout), {"type": "result", "result": {"ok": True}})
+
+    def test_connection_reports_access_denial_without_retrying(self):
+        url, requests = self.endpoint((403, {}, {"error": "mock-key"}))
+        with self.assertRaisesRegex(PageError, "Check the API key and its model permissions.") as error:
+            CustomAIClient({"baseURL": url, "apiKey": "mock-key", "model": "chat-model"}).test_connection()
+        self.assertNotIn("mock-key", str(error.exception))
+        self.assertEqual([request[0] for request in requests], ["/chat/completions"])
+
     def test_scan_uses_custom_model_and_limits_calls_to_the_selected_read_only_source(self):
         issue_url = "https://example.atlassian.net/browse/APP-10"
         evidence = "Please review the updated quote."

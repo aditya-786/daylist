@@ -319,8 +319,7 @@ final class AppStore: ObservableObject {
         do {
             let inference: ProviderRequest?
             if let provider = snapshot.settings.customAIProvider, provider.enabled {
-                let key = try provider.credentialID.map { _ in try providerKeys.read(provider) }
-                inference = ProviderRequest(baseURL: provider.baseURL, model: provider.model, apiKey: key)
+                inference = try savedProviderRequest(provider)
             } else { inference = nil }
             let request = try await Task.detached(priority: .userInitiated) {
                 var windows = [String: MessageWindow]()
@@ -651,6 +650,19 @@ final class AppStore: ObservableObject {
         let request = try JSONEncoder().encode(ProviderRequest(baseURL: baseURL, model: nil, apiKey: key))
         let response = try await callBridge("provider-models", request, "", nil) { _ in }
         return try JSONDecoder().decode([String].self, from: response)
+    }
+
+    func testProviderConnection() async throws {
+        guard !previewMode, let provider = saved.settings.customAIProvider, provider.enabled else {
+            throw DaylistError.message("Save your custom endpoint before testing the connection.")
+        }
+        let request = try JSONEncoder().encode(savedProviderRequest(provider))
+        _ = try await callBridge("provider-test", request, "", nil) { _ in }
+    }
+
+    private func savedProviderRequest(_ provider: CustomAIProvider) throws -> ProviderRequest {
+        let key = try provider.credentialID.map { _ in try providerKeys.read(provider) }
+        return ProviderRequest(baseURL: provider.baseURL, model: provider.model, apiKey: key)
     }
 
     func setAIProvider(_ provider: CustomAIProvider?, apiKey: String, useSavedKey: Bool) throws {

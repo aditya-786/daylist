@@ -1140,7 +1140,9 @@ def model_turn(model_server, model_config, cwd, prompt, schema, gateway=None):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["probe", "scan", "connections", "deployments", "sign-in", "provider-models"])
+    parser.add_argument("command", choices=[
+        "probe", "scan", "connections", "deployments", "sign-in", "provider-models", "provider-test",
+    ])
     parser.add_argument("--codex", default="/opt/homebrew/bin/codex")
     args = parser.parse_args()
     server = None
@@ -1167,6 +1169,10 @@ def main():
         request = json.loads(payload) if payload.strip() else {}
         if args.command == "provider-models":
             emit("result", result=CustomAIClient(request).list_models())
+            return 0
+        if args.command == "provider-test":
+            CustomAIClient(request).test_connection()
+            emit("result", result={"ok": True})
             return 0
         # An empty private directory keeps unrelated repository instructions out of the scan.
         with tempfile.TemporaryDirectory(prefix="daylist-") as cwd:

@@ -79,7 +79,7 @@ final class BridgeRunner: @unchecked Sendable {
                          batch: (@MainActor @Sendable (Data) async throws -> Void)?,
                          progress: @escaping @MainActor @Sendable (String) -> Void) async throws -> Data {
         var codexArguments: [String] = []
-        if command != "provider-models" {
+        if command != "provider-models", command != "provider-test" {
             let desktop = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex")
             guard let codexExecutable = CodexExecutable.resolve(codex, desktop: desktop) else { throw DaylistError.codexMissing }
             codexArguments = ["--codex", codexExecutable.path]

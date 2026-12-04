@@ -56,6 +56,22 @@ class CustomAIClient:
                        and isinstance(item.get("id"), str) and item["id"].strip()}
         return sorted(identifiers, key=lambda identifier: (identifier.casefold(), identifier))
 
+    def test_connection(self):
+        if not self.model:
+            raise PageError("Choose a model before testing the connection.", recovery="blocked")
+        request = {
+            "model": self.model,
+            "messages": [{"role": "user", "content": "Reply with OK."}],
+            "stream": False,
+        }
+        # A reasoning model may reach this small cap. A valid chat response still verifies access.
+        try:
+            self.complete({**request, "max_tokens": 16}, timeout=20, allow_truncated=True)
+        except PageError as error:
+            if not isinstance(error.__cause__, HTTPError) or error.__cause__.code not in (400, 422):
+                raise
+            self.complete({**request, "max_completion_tokens": 16}, timeout=20, allow_truncated=True)
+
     def infer(self, prompt, schema, instructions, gateway=None):
         if not self.model:
             raise PageError("Choose a model in Settings → AI provider.", recovery="blocked")
@@ -128,12 +144,13 @@ class CustomAIClient:
         except ValueError as error:
             raise PageError("The custom AI endpoint returned an unreadable response.") from error
 
-    def complete(self, payload, timeout):
+    def complete(self, payload, timeout, *, allow_truncated=False):
         response = self.request_json("chat/completions", payload=payload, timeout=timeout)
         try:
             choice = response["choices"][0]
             message = choice["message"]
-            if isinstance(message, dict) and choice.get("finish_reason") not in ("length", "content_filter"):
+            finish = choice.get("finish_reason")
+            if isinstance(message, dict) and finish != "content_filter" and (allow_truncated or finish != "length"):
                 return message
         except (KeyError, TypeError, IndexError):
             pass

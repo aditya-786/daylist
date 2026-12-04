@@ -11,6 +11,9 @@ struct AIProviderControls: View {
     @State private var apiKey = ""
     @State private var useSavedKey = true
     @State private var saveError: String?
+    @State private var lastSavedProvider: CustomAIProvider?
+    @State private var testingConnection = false
+    @State private var connectionResult: Result<Void, Error>?
     @State private var manualModel = false
     @State private var showModels = false
     @State private var modelListRevision = 0
@@ -30,6 +33,10 @@ struct AIProviderControls: View {
     }
 
     private var canSave: Bool { hasChanges && (!useCustom || draft != nil) }
+    private var savedCustomProvider: CustomAIProvider? {
+        guard useCustom, !hasChanges, configured?.enabled == true else { return nil }
+        return configured
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -51,6 +58,8 @@ struct AIProviderControls: View {
                         .buttonStyle(DaylistButtonStyle())
                         .disabled(!canSave)
                 }
+            } else if let provider = savedCustomProvider {
+                savedProviderActions(provider)
             }
             if let saveError {
                 Text(saveError).foregroundStyle(DaylistStyle.error)
@@ -60,9 +69,14 @@ struct AIProviderControls: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear(perform: sync)
         .onChange(of: configured) { sync() }
-        .onChange(of: normalizedBaseURL) { resetModelList() }
-        .onChange(of: apiKey) { resetModelList() }
-        .onChange(of: useSavedKey) { resetModelList() }
+        .onChange(of: normalizedBaseURL) { modelListRevision &+= 1 }
+        .onChange(of: apiKey) { modelListRevision &+= 1 }
+        .onChange(of: useSavedKey) { modelListRevision &+= 1 }
+        .onChange(of: savedCustomProvider) { clearConnectionTest() }
+        .onDisappear(perform: clearConnectionTest)
+        .task(id: testingConnection) {
+            if testingConnection { await testConnection() }
+        }
     }
 
     @ViewBuilder private var providerChoices: some View {
@@ -129,7 +143,7 @@ struct AIProviderControls: View {
         VStack(alignment: .leading, spacing: 6) {
             input("Base URL", field: .baseURL) {
                 TextField("Base URL", text: $baseURL,
-                          prompt: Text("https://openrouter.ai/api/v1").foregroundStyle(DaylistStyle.muted))
+                          prompt: Text(verbatim: "https://openrouter.ai/api/v1").foregroundStyle(DaylistStyle.muted))
                     .onSubmit { focusedField = .apiKey }
             }
             if focusedField != .baseURL && !baseURL.isEmpty && normalizedBaseURL == nil {
@@ -179,15 +193,62 @@ struct AIProviderControls: View {
                 }
             } else {
                 ProviderModelPicker(model: $model, isPresented: $showModels,
-                                    canLoad: normalizedBaseURL != nil) {
+                                    canLoad: normalizedBaseURL != nil, credentialsRevision: modelListRevision,
+                                    open: browseModels) {
                     try await store.loadProviderModels(baseURL: baseURL, apiKey: apiKey, useSavedKey: useSavedKey)
                 } enterManually: {
                     manualModel = true
                     focusedField = .model
                 }
-                .id(modelListRevision)
             }
         }
+    }
+
+    private func savedProviderActions(_ provider: CustomAIProvider) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                if lastSavedProvider == provider {
+                    let message = provider.credentialID == nil
+                        ? "Connection settings saved on this Mac."
+                        : "Connection saved. Your API key is stored securely in macOS Keychain."
+                    providerStatus(message, symbol: "lock.circle.fill", color: DaylistStyle.connected)
+                }
+                Spacer(minLength: 0)
+                Button {
+                    connectionResult = nil
+                    testingConnection = true
+                } label: {
+                    if testingConnection {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small).accessibilityHidden(true)
+                            Text("Testing…")
+                        }
+                    } else {
+                        Label("Test connection", systemImage: "bolt.horizontal.circle")
+                    }
+                }
+                .buttonStyle(DaylistButtonStyle(kind: .secondary))
+                .fixedSize()
+                .disabled(testingConnection)
+                .help("Send a short sample prompt using the saved model and credentials.")
+            }
+            if let connectionResult {
+                switch connectionResult {
+                case .success:
+                    providerStatus("Connection verified. \(provider.model) accepted a chat request.",
+                                   symbol: "checkmark.circle.fill", color: DaylistStyle.connected)
+                case .failure(let error):
+                    providerStatus(error.localizedDescription, symbol: "exclamationmark.circle.fill", color: DaylistStyle.error)
+                }
+            }
+        }
+    }
+
+    private func providerStatus(_ message: String, symbol: String, color: Color) -> some View {
+        Label(message, systemImage: symbol)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func input<Content: View>(_ title: String, field: Field, @ViewBuilder content: () -> Content) -> some View {
@@ -223,15 +284,28 @@ struct AIProviderControls: View {
         showModels = true
     }
 
-    private func resetModelList() {
-        showModels = false
-        modelListRevision += 1
+    private func clearConnectionTest() {
+        testingConnection = false
+        connectionResult = nil
+    }
+
+    private func testConnection() async {
+        do {
+            try await store.testProviderConnection()
+            try Task.checkCancellation()
+            connectionResult = .success(())
+        } catch {
+            guard !Task.isCancelled else { return }
+            connectionResult = .failure(error)
+        }
+        testingConnection = false
     }
 
     private func apply() {
         guard canSave else { return }
         do {
             try store.setAIProvider(useCustom ? draft : nil, apiKey: apiKey, useSavedKey: useSavedKey)
+            lastSavedProvider = useCustom ? configured : nil
             sync()
         } catch {
             saveError = error.localizedDescription
@@ -246,6 +320,7 @@ struct AIProviderControls: View {
         useSavedKey = true
         saveError = nil
         focusedField = nil
-        resetModelList()
+        showModels = false
+        modelListRevision &+= 1
     }
 }

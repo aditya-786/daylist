@@ -1,16 +1,24 @@
 import SwiftUI
 
 struct ProviderModelPicker: View {
+    private struct LoadID: Equatable {
+        let credentialsRevision: Int
+        let attempt: Int
+    }
+
     @Binding var model: String
     @Binding var isPresented: Bool
     let canLoad: Bool
+    let credentialsRevision: Int
+    let open: () -> Void
     let load: () async throws -> [String]
     let enterManually: () -> Void
 
-    @State private var models: [String]?
-    @State private var loadError: String?
+    @State private var loadedCatalogue: (id: LoadID, result: Result<[String], Error>)?
     @State private var filter = ""
-    @State private var reload = 0
+    @State private var attempt = 0
+
+    private static let rowHeight: CGFloat = 30
 
     private var selectionLabel: String {
         if !model.isEmpty { return model }
@@ -18,7 +26,7 @@ struct ProviderModelPicker: View {
     }
 
     var body: some View {
-        Button { isPresented.toggle() } label: {
+        Button(action: open) {
             HStack(spacing: 10) {
                 Text(verbatim: selectionLabel)
                     .foregroundStyle(model.isEmpty ? DaylistStyle.muted : DaylistStyle.ink)
@@ -40,15 +48,18 @@ struct ProviderModelPicker: View {
         .accessibilityValue(selectionLabel)
         .disabled(!canLoad)
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+            let id = LoadID(credentialsRevision: credentialsRevision, attempt: attempt)
+            let result = loadedCatalogue?.id == id ? loadedCatalogue?.result : nil
             VStack(alignment: .leading, spacing: 10) {
-                if let models, !models.isEmpty {
+                switch result {
+                case .success(let models) where !models.isEmpty:
                     catalogue(models)
-                } else if let loadError {
-                    Text(loadError).foregroundStyle(DaylistStyle.error)
+                case .failure(let error):
+                    Text(error.localizedDescription).foregroundStyle(DaylistStyle.error)
                         .fixedSize(horizontal: false, vertical: true)
-                } else if models != nil {
+                case .success:
                     Text("The endpoint returned no models.").foregroundStyle(DaylistStyle.muted)
-                } else {
+                case nil:
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
                         Text("Loading models…").foregroundStyle(DaylistStyle.muted)
@@ -59,11 +70,9 @@ struct ProviderModelPicker: View {
                     Button("Enter model ID", action: chooseManual)
                         .buttonStyle(.link)
                     Spacer()
-                    if models != nil || loadError != nil {
-                        Button(loadError == nil ? "Refresh list" : "Try again", systemImage: "arrow.clockwise") {
-                            models = nil
-                            loadError = nil
-                            reload += 1
+                    if let result {
+                        Button(refreshLabel(result), systemImage: "arrow.clockwise") {
+                            attempt &+= 1
                         }
                         .buttonStyle(DaylistButtonStyle(kind: .secondary, compact: true))
                     }
@@ -73,7 +82,7 @@ struct ProviderModelPicker: View {
             .padding(12)
             .frame(width: 380)
             .background(DaylistStyle.card)
-            .task(id: reload) { await loadIfNeeded() }
+            .task(id: id) { await loadIfNeeded(id) }
         }
     }
 
@@ -87,7 +96,7 @@ struct ProviderModelPicker: View {
                     .padding(.vertical, 5)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(matches, id: \.self) { identifier in
                             Button {
                                 model = identifier
@@ -95,7 +104,7 @@ struct ProviderModelPicker: View {
                             } label: {
                                 HStack(spacing: 8) {
                                     Text(verbatim: identifier).foregroundStyle(DaylistStyle.ink)
-                                        .fixedSize(horizontal: false, vertical: true)
+                                        .lineLimit(1).truncationMode(.middle)
                                     Spacer(minLength: 0)
                                     if identifier == model {
                                         Image(systemName: "checkmark").foregroundStyle(DaylistStyle.accentInk)
@@ -103,17 +112,19 @@ struct ProviderModelPicker: View {
                                     }
                                 }
                                 .padding(.horizontal, 8)
-                                .padding(.vertical, 6)
+                                .frame(height: Self.rowHeight)
                                 .background(identifier == model ? DaylistStyle.blush : Color.clear,
                                             in: RoundedRectangle(cornerRadius: DaylistStyle.controlRadius))
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .help(identifier)
                             .accessibilityAddTraits(identifier == model ? .isSelected : [])
                         }
                     }
                 }
-                .frame(maxHeight: 272)
+                // The popover needs a concrete list height when the catalogue first arrives.
+                .frame(height: min(270, CGFloat(matches.count) * Self.rowHeight))
             }
         }
     }
@@ -123,14 +134,20 @@ struct ProviderModelPicker: View {
         enterManually()
     }
 
-    private func loadIfNeeded() async {
-        guard models == nil, loadError == nil else { return }
+    private func refreshLabel(_ result: Result<[String], Error>) -> String {
+        if case .failure = result { return "Try again" }
+        return "Refresh list"
+    }
+
+    private func loadIfNeeded(_ id: LoadID) async {
+        guard loadedCatalogue?.id != id else { return }
+        filter = ""
         do {
             let result = try await load()
             try Task.checkCancellation()
-            models = result
+            loadedCatalogue = (id, .success(result))
         } catch {
-            if !Task.isCancelled { loadError = error.localizedDescription }
+            if !Task.isCancelled { loadedCatalogue = (id, .failure(error)) }
         }
     }
 }
