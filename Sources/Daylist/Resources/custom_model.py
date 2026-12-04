@@ -1,4 +1,4 @@
-"""OpenAI-compatible inference over the user's configured Chat Completions endpoint."""
+"""OpenAI-compatible models and inference at the user's configured endpoint."""
 import http.client
 import json
 import ssl
@@ -16,19 +16,17 @@ class NoRedirects(HTTPRedirectHandler):
         return None
 
 
-class ChatCompletionModel:
-    max_response_bytes = 2 * 1024 * 1024
-
+class CustomAIClient:
     def __init__(self, config):
         try:
             base = config["baseURL"].rstrip("/")
-            model = config["model"].strip()
+            model = config.get("model", "").strip()
             key = config.get("apiKey", "")
             url = urlsplit(base)
             host = url.hostname
             port = url.port
             loopback = host in ("localhost", "127.0.0.1", "::1")
-            if (not host or not model or url.username is not None or url.password is not None
+            if (not host or url.username is not None or url.password is not None
                     or "?" in base or "#" in base or port == 0 or "\\" in base
                     or any(character.isspace() for character in base)
                     or not (url.scheme == "https" or (url.scheme == "http" and loopback))):
@@ -38,7 +36,7 @@ class ChatCompletionModel:
         except (AttributeError, KeyError, ValueError, TypeError) as error:
             raise PageError("Check the custom base URL, model, and API key in Settings → AI provider.",
                             recovery="blocked") from error
-        self.url = base if base.endswith("/chat/completions") else base + "/chat/completions"
+        self.base_url = base.removesuffix("/chat/completions")
         self.model = model
         self.headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "Daylist"}
         if key:
@@ -48,7 +46,19 @@ class ChatCompletionModel:
             handlers.append(ProxyHandler({}))
         self.opener = build_opener(*handlers)
 
+    def list_models(self):
+        response = self.request_json("models", timeout=20, max_bytes=16 * 1024 * 1024)
+        models = response.get("data") if isinstance(response, dict) else None
+        if not isinstance(models, list):
+            raise PageError("The endpoint returned an unreadable model list. Enter a model ID manually.",
+                            recovery="blocked")
+        identifiers = {item["id"].strip() for item in models if isinstance(item, dict)
+                       and isinstance(item.get("id"), str) and item["id"].strip()}
+        return sorted(identifiers, key=lambda identifier: (identifier.casefold(), identifier))
+
     def infer(self, prompt, schema, instructions, gateway=None):
+        if not self.model:
+            raise PageError("Choose a model in Settings → AI provider.", recovery="blocked")
         instructions += "\nReturn a JSON object matching this schema.\n" + json.dumps(schema)
         messages = [{"role": "system", "content": instructions}, {"role": "user", "content": prompt}]
         request = {"model": self.model, "messages": messages, "stream": False}
@@ -81,12 +91,12 @@ class ChatCompletionModel:
                                  "content": json.dumps(response, ensure_ascii=False)})
         raise PageError("The custom model reached the source-tool limit. Try a model that supports tool calling.")
 
-    def complete(self, payload, timeout):
-        request = Request(self.url, data=json.dumps(payload, ensure_ascii=False).encode(),
-                          headers=self.headers, method="POST")
+    def request_json(self, route, *, payload=None, timeout, max_bytes=2 * 1024 * 1024):
+        body = json.dumps(payload, ensure_ascii=False).encode() if payload is not None else None
+        request = Request(self.base_url + "/" + route, data=body, headers=self.headers)
         try:
             with self.opener.open(request, timeout=timeout) as response:
-                body = response.read(self.max_response_bytes + 1)
+                body = response.read(max_bytes + 1)
         except HTTPError as error:
             status = error.code
             error.close()
@@ -94,6 +104,8 @@ class ChatCompletionModel:
                 detail = "The custom AI provider rejected access. Check the API key and its model permissions."
             elif status == 402:
                 detail = "The custom AI provider declined the request. Check the account’s quota or billing."
+            elif route == "models" and status in (404, 405, 501):
+                detail = "The endpoint doesn’t provide a model list. Enter a model ID manually."
             elif 300 <= status < 400:
                 detail = "The custom AI endpoint redirected the request. Enter its final base URL."
             elif status in (408, 429) or 500 <= status < 600:
@@ -109,14 +121,21 @@ class ChatCompletionModel:
             raise PageError("Daylist couldn’t reach the custom AI endpoint.", recovery="retry") from error
         except (OSError, http.client.HTTPException) as error:
             raise PageError("The custom AI endpoint stopped responding.", recovery="retry") from error
-        if len(body) > self.max_response_bytes:
+        if len(body) > max_bytes:
             raise PageError("The custom AI response was too large.")
         try:
-            choice = json.loads(body)["choices"][0]
+            return json.loads(body)
+        except ValueError as error:
+            raise PageError("The custom AI endpoint returned an unreadable response.") from error
+
+    def complete(self, payload, timeout):
+        response = self.request_json("chat/completions", payload=payload, timeout=timeout)
+        try:
+            choice = response["choices"][0]
             message = choice["message"]
             if isinstance(message, dict) and choice.get("finish_reason") not in ("length", "content_filter"):
                 return message
-        except (ValueError, KeyError, TypeError, IndexError):
+        except (KeyError, TypeError, IndexError):
             pass
         raise PageError("The custom AI endpoint didn’t return a complete Chat Completions response.")
 

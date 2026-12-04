@@ -78,8 +78,12 @@ final class BridgeRunner: @unchecked Sendable {
     private func execute(command: String, request: Data, codex: String,
                          batch: (@MainActor @Sendable (Data) async throws -> Void)?,
                          progress: @escaping @MainActor @Sendable (String) -> Void) async throws -> Data {
-        let desktop = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex")
-        guard let codexExecutable = CodexExecutable.resolve(codex, desktop: desktop) else { throw DaylistError.codexMissing }
+        var codexArguments: [String] = []
+        if command != "provider-models" {
+            let desktop = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex")
+            guard let codexExecutable = CodexExecutable.resolve(codex, desktop: desktop) else { throw DaylistError.codexMissing }
+            codexArguments = ["--codex", codexExecutable.path]
+        }
         guard let script = Bundle.main.url(forResource: "daylist_bridge", withExtension: "py")
                 ?? Bundle.module.url(forResource: "daylist_bridge", withExtension: "py") else {
             throw DaylistError.message("The Daylist helper is missing. Rebuild the app.")
@@ -101,7 +105,7 @@ final class BridgeRunner: @unchecked Sendable {
         }
         let child = Process()
         child.executableURL = python
-        child.arguments = ["-E", "-s", "-B", "-u", script.path, command, "--codex", codexExecutable.path]
+        child.arguments = ["-E", "-s", "-B", "-u", script.path, command] + codexArguments
         let input = Pipe(), output = Pipe()
         child.standardInput = input
         child.standardOutput = output

@@ -294,9 +294,9 @@ final class AppStore: ObservableObject {
         persist()
     }
 
-    private struct InferenceRequest: Encodable, Sendable {
+    private struct ProviderRequest: Encodable, Sendable {
         let baseURL: String
-        let model: String
+        let model: String?
         let apiKey: String?
     }
 
@@ -308,7 +308,7 @@ final class AppStore: ObservableObject {
         let messageWindows: [String: MessageWindow]
         let checkpoints: [String: SourceCheckpoint]
         let previousTasks: [TodoItem]
-        let inference: InferenceRequest?
+        let inference: ProviderRequest?
     }
 
     private func scanPass(_ sources: [TaskSource], session: RefreshSession) async throws {
@@ -317,10 +317,10 @@ final class AppStore: ObservableObject {
         var finished = Set<TaskSource>()
         let result: ScanResult
         do {
-            let inference: InferenceRequest?
+            let inference: ProviderRequest?
             if let provider = snapshot.settings.customAIProvider, provider.enabled {
                 let key = try provider.credentialID.map { _ in try providerKeys.read(provider) }
-                inference = InferenceRequest(baseURL: provider.baseURL, model: provider.model, apiKey: key)
+                inference = ProviderRequest(baseURL: provider.baseURL, model: provider.model, apiKey: key)
             } else { inference = nil }
             let request = try await Task.detached(priority: .userInitiated) {
                 var windows = [String: MessageWindow]()
@@ -634,6 +634,25 @@ final class AppStore: ObservableObject {
 
     func updateSettings(_ change: (inout AppSettings) -> Void) { change(&saved.settings); persist() }
 
+    func loadProviderModels(baseURL: String, apiKey: String, useSavedKey: Bool) async throws -> [String] {
+        guard !previewMode, let baseURL = CustomAIProvider.normalizedBaseURL(baseURL) else {
+            throw DaylistError.message("Enter a valid base URL to load models.")
+        }
+        let enteredKey = try Self.validatedProviderKey(apiKey)
+        let key: String?
+        if !enteredKey.isEmpty {
+            key = enteredKey
+        } else if useSavedKey, let savedProvider = saved.settings.customAIProvider,
+                  savedProvider.baseURL == baseURL, savedProvider.credentialID != nil {
+            key = try providerKeys.read(savedProvider)
+        } else {
+            key = nil
+        }
+        let request = try JSONEncoder().encode(ProviderRequest(baseURL: baseURL, model: nil, apiKey: key))
+        let response = try await callBridge("provider-models", request, "", nil) { _ in }
+        return try JSONDecoder().decode([String].self, from: response)
+    }
+
     func setAIProvider(_ provider: CustomAIProvider?, apiKey: String, useSavedKey: Bool) throws {
         guard !previewMode, canSave else { throw DaylistError.message("Daylist can’t save settings right now.") }
         let previous = saved.settings.customAIProvider
@@ -641,10 +660,7 @@ final class AppStore: ObservableObject {
         var inserted: CustomAIProvider?
         if var provider {
             provider.enabled = true
-            let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard key.utf8.count <= 8192, key.utf8.allSatisfy({ (33...126).contains($0) }) else {
-                throw DaylistError.message("Enter an API key without spaces or line breaks.")
-            }
+            let key = try Self.validatedProviderKey(apiKey)
             provider.credentialID = useSavedKey && previous?.baseURL == provider.baseURL ? previous?.credentialID : nil
             if !key.isEmpty {
                 provider.credentialID = UUID()
@@ -663,6 +679,14 @@ final class AppStore: ObservableObject {
         if let previous, previous.credentialID != next.settings.customAIProvider?.credentialID {
             providerKeys.remove(previous)
         }
+    }
+
+    private static func validatedProviderKey(_ value: String) throws -> String {
+        let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard key.utf8.count <= 8192, key.utf8.allSatisfy({ (33...126).contains($0) }) else {
+            throw DaylistError.message("Enter an API key without spaces or line breaks.")
+        }
+        return key
     }
 
     func selectWorkspace(_ selection: TaskWorkspace) {

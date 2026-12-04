@@ -207,6 +207,44 @@ final class RefreshTests: XCTestCase {
         XCTAssertEqual(try file.load().settings.customAIProvider?.model, "local")
     }
 
+    func testProviderCatalogueUsesDraftCredentialsAndKeepsSavedKeyOnItsEndpoint() async throws {
+        let file = try stateFile([.gmail])
+        var state = try file.load()
+        var provider = try XCTUnwrap(CustomAIProvider(baseURL: "https://gateway.example/v1", model: "existing"))
+        provider.credentialID = UUID()
+        state.settings.customAIProvider = provider
+        try file.save(state)
+
+        var requests: [[String: String]] = []
+        let keys = ProviderKeys { saved in
+            XCTAssertEqual(saved, provider)
+            return "saved-key"
+        } insert: { _, _ in
+            XCTFail("Loading a model catalogue must not save the key.")
+        } remove: { _ in
+            XCTFail("Loading a model catalogue must not remove a key.")
+        }
+        let app = AppStore(arguments: ["--state", file.url.path, "--no-auto-scan"], providerKeys: keys) { command, data, _, _, _ in
+            if command == "connections" { return Data(#"{"signedIn":false,"connections":[]}"#.utf8) }
+            XCTAssertEqual(command, "provider-models")
+            requests.append(try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String]))
+            return try JSONEncoder().encode(["one-model", "two-model"])
+        }
+        try await waitFor { app.connectorAccess == .signedOut }
+        let candidates = try await app.loadProviderModels(baseURL: "https://gateway.example/v1/", apiKey: "new-key", useSavedKey: true)
+        XCTAssertEqual(candidates, ["one-model", "two-model"])
+        _ = try await app.loadProviderModels(baseURL: "https://gateway.example/v1/chat/completions", apiKey: "", useSavedKey: true)
+        _ = try await app.loadProviderModels(baseURL: "https://another-gateway.example/v1", apiKey: "", useSavedKey: true)
+        _ = try await app.loadProviderModels(baseURL: "https://gateway.example/v1", apiKey: "", useSavedKey: false)
+        XCTAssertEqual(requests, [
+            ["baseURL": "https://gateway.example/v1", "apiKey": "new-key"],
+            ["baseURL": "https://gateway.example/v1", "apiKey": "saved-key"],
+            ["baseURL": "https://another-gateway.example/v1"],
+            ["baseURL": "https://gateway.example/v1"]
+        ])
+        XCTAssertEqual(try file.load().settings.customAIProvider, provider)
+    }
+
     func testSwitchingScopesEveryPageAndRememberedSettingsWithoutScanning() async throws {
         let file = try stateFile([.gmail, .slack])
         var initial = try file.load()

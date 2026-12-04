@@ -188,8 +188,14 @@ public struct CustomAIProvider: Codable, Equatable, Sendable {
 
     public init?(baseURL: String, model: String) {
         let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !model.isEmpty, let baseURL = Self.normalizedBaseURL(baseURL) else { return nil }
+        self.baseURL = baseURL
+        self.model = model
+    }
+
+    public static func normalizedBaseURL(_ baseURL: String) -> String? {
         let address = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !model.isEmpty, !address.contains(where: \.isWhitespace), !address.contains("\\"),
+        guard !address.contains(where: \.isWhitespace), !address.contains("\\"),
               var url = URLComponents(string: address), let scheme = url.scheme?.lowercased(),
               let host = url.host?.lowercased(), !host.isEmpty,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return nil }
@@ -202,8 +208,7 @@ public struct CustomAIProvider: Codable, Equatable, Sendable {
         if normalized.hasSuffix("/chat/completions") {
             normalized.removeLast("/chat/completions".count)
         }
-        self.baseURL = normalized
-        self.model = model
+        return normalized
     }
 }
 

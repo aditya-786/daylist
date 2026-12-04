@@ -1,6 +1,7 @@
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import subprocess
 import sys
 import threading
 import unittest
@@ -8,7 +9,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "Sources/Daylist/Resources"))
 import daylist_bridge as bridge
-from custom_model import ChatCompletionModel
+from custom_model import CustomAIClient
 from source_paging import PageError
 
 
@@ -23,7 +24,7 @@ class CustomModelTests(unittest.TestCase):
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-                received.append((self.path, self.headers.get("Authorization"), payload))
+                received.append((self.path, self.headers.get("Authorization"), payload, self.command))
                 status, headers, body = replies[len(received) - 1] if len(received) <= len(replies) else (500, {}, {})
                 data = json.dumps(body).encode()
                 self.send_response(status)
@@ -47,15 +48,40 @@ class CustomModelTests(unittest.TestCase):
 
     def test_message_review_formats_the_request_and_accepts_fenced_json(self):
         url, requests = self.endpoint((200, {}, completion(content='```json\n{"reviews": []}\n```')))
-        provider = ChatCompletionModel({"baseURL": url + "/v1", "apiKey": "mock-key", "model": "provider/model"})
+        provider = CustomAIClient({"baseURL": url + "/v1", "apiKey": "mock-key", "model": "provider/model"})
         self.assertEqual(provider.infer("Review the messages", bridge.REVIEW_SCHEMA, bridge.BASE_INSTRUCTIONS),
                          {"reviews": []})
-        path, authorization, request = requests[0]
+        path, authorization, request, method = requests[0]
         self.assertEqual(path, "/v1/chat/completions")
+        self.assertEqual(method, "POST")
         self.assertEqual(authorization, "Bearer mock-key")
         self.assertEqual(request["model"], "provider/model")
         self.assertNotIn("tools", request)
         self.assertEqual(request["messages"][1], {"role": "user", "content": "Review the messages"})
+
+    def test_catalogue_uses_an_authenticated_get_before_codex_or_model_selection(self):
+        url, requests = self.endpoint((200, {}, {"data": [
+            {"id": "zeta/model"}, {"id": "alpha/model"}, {"id": "alpha/model"}, {"id": ""}, {}
+        ]}))
+        config = {"baseURL": url + "/v1", "apiKey": "mock-catalogue-key"}
+        helper = subprocess.run(
+            [sys.executable, "-B", bridge.__file__, "provider-models", "--codex", "/no-such-codex"],
+            input=json.dumps(config), capture_output=True, text=True, check=True, timeout=15,
+        )
+        self.assertEqual(json.loads(helper.stdout), {"type": "result", "result": ["alpha/model", "zeta/model"]})
+        self.assertEqual(requests, [("/v1/models", "Bearer mock-catalogue-key", {}, "GET")])
+
+    def test_catalogue_handles_unauthenticated_endpoints_and_disallows_redirects(self):
+        url, requests = self.endpoint((200, {}, {"data": []}))
+        self.assertEqual(CustomAIClient({"baseURL": url}).list_models(), [])
+        self.assertEqual(requests, [("/models", None, {}, "GET")])
+
+        for status, expected_message in [(302, "redirected"), (404, "manually")]:
+            with self.subTest(status=status):
+                url, requests = self.endpoint((status, {"Location": "/another-endpoint"}, {}))
+                with self.assertRaisesRegex(PageError, expected_message):
+                    CustomAIClient({"baseURL": url, "apiKey": "mock-key"}).list_models()
+                self.assertEqual(requests, [("/models", "Bearer mock-key", {}, "GET")])
 
     def test_scan_uses_custom_model_and_limits_calls_to_the_selected_read_only_source(self):
         issue_url = "https://example.atlassian.net/browse/APP-10"
@@ -108,7 +134,7 @@ class CustomModelTests(unittest.TestCase):
         for status, recovery in [(302, "blocked"), (401, "blocked"), (429, "retry")]:
             with self.subTest(status=status):
                 url, requests = self.endpoint((status, {"Location": "/elsewhere"}, {"error": "mock-key"}))
-                provider = ChatCompletionModel({"baseURL": url, "apiKey": "mock-key", "model": "model"})
+                provider = CustomAIClient({"baseURL": url, "apiKey": "mock-key", "model": "model"})
                 with self.assertRaises(PageError) as error:
                     provider.infer("Selected source excerpt", {}, "")
                 self.assertEqual(error.exception.recovery, recovery)

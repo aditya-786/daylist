@@ -30,7 +30,9 @@ Daylist uses Codex for task extraction by default. Under **Settings → AI provi
 | OpenRouter | `https://openrouter.ai/api/v1` | The model ID shown in OpenRouter |
 | LiteLLM | `http://localhost:4000` for a local proxy | The model name configured in the proxy |
 
-Enter your provider's API key if required. Daylist stores the key in macOS Keychain and sends requests only to the configured endpoint. The endpoint receives selected source content for task extraction. Use a model that returns JSON and supports function calling for Jira, Google Calendar, and GitHub.
+Enter the base URL and your provider's API key if required, then open the **Model** dropdown. Daylist loads the list from the endpoint and lets you search by model ID. Choose **Enter model ID** in the dropdown if your endpoint provides model IDs separately.
+
+Daylist stores the saved key in macOS Keychain and sends requests only to the configured endpoint. The endpoint receives selected source content for task extraction. Use a model that returns JSON and supports function calling for Jira, Google Calendar, and GitHub.
 
 ## Lists and rules
 
