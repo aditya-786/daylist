@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleName</key><string>Daylist</string>
+    <key>CFBundleDisplayName</key><string>Daylist</string>
+    <key>CFBundleIdentifier</key><string>dev.daylist.mac</string>
+    <key>CFBundleExecutable</key><string>Daylist</string>
+    <key>CFBundleIconFile</key><string>DaylistIcon.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.11.5</string>
+    <key>CFBundleVersion</key><string>21</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+    <key>SUPublicEDKey</key><string>UX0tIviC150pxI4eqTH2DaMioaAt/XT1m+Q1Q5Kr564=</string>
+    <key>SUEnableAutomaticChecks</key><false/>
+    <key>SUAllowsAutomaticUpdates</key><false/>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>
+    <key>SURequireSignedFeed</key><true/>
+    <key>SUSignedFeedFailureExpirationInterval</key><integer>0</integer>
+</dict></plist>
