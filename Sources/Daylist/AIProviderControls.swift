@@ -2,15 +2,16 @@ import DaylistCore
 import SwiftUI
 
 struct AIProviderControls: View {
-    private enum Field: Hashable { case baseURL, model, apiKey }
+    private enum Field: Hashable { case baseURL, model, apiKey, workspaceID }
 
     var summarizeSavedProvider = false
 
     @EnvironmentObject private var store: AppStore
-    @State private var useCustom = false
+    @State private var selection: AIProviderKind = .codex
     @State private var baseURL = ""
     @State private var model = ""
     @State private var apiKey = ""
+    @State private var workspaceID = ""
     @State private var useSavedKey = true
     @State private var saveError: String?
     @State private var editingProvider = false
@@ -21,31 +22,43 @@ struct AIProviderControls: View {
     @State private var modelListRevision = 0
     @FocusState private var focusedField: Field?
 
-    private var configured: CustomAIProvider? { store.saved.settings.customAIProvider }
-    private var draft: CustomAIProvider? { CustomAIProvider(baseURL: baseURL, model: model) }
-    private var normalizedBaseURL: String? { CustomAIProvider.normalizedBaseURL(baseURL) }
+    private var activeProvider: AIProviderKind { store.saved.settings.activeAIProvider }
+    private var activeConfiguration: CustomAIProvider? { store.saved.settings.aiConfiguration(for: activeProvider) }
+    private var configured: CustomAIProvider? { store.saved.settings.aiConfiguration(for: selection) }
+    private var draft: CustomAIProvider? {
+        let workspace = workspaceID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return CustomAIProvider(baseURL: selection.fixedBaseURL ?? baseURL, model: model,
+                                workspaceID: selection == .claude && !workspace.isEmpty ? workspace : nil)
+    }
+    private var normalizedBaseURL: String? { CustomAIProvider.normalizedBaseURL(selection.fixedBaseURL ?? baseURL) }
     private var hasSavedKey: Bool {
         configured?.credentialID != nil && configured?.baseURL == normalizedBaseURL
     }
 
+    private var needsAPIKey: Bool {
+        selection.fixedBaseURL != nil && apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            !(hasSavedKey && useSavedKey)
+    }
+    private var canLoadModels: Bool { normalizedBaseURL != nil && !needsAPIKey }
+
     private var hasChanges: Bool {
-        if useCustom != (configured?.enabled == true) { return true }
-        return useCustom && ((draft?.baseURL ?? baseURL) != configured?.baseURL ||
-            (draft?.model ?? model) != configured?.model || !apiKey.isEmpty || (hasSavedKey && !useSavedKey))
+        if selection != activeProvider { return true }
+        return selection != .codex && ((normalizedBaseURL ?? baseURL) != configured?.baseURL ||
+            (draft?.model ?? model) != configured?.model || draft?.workspaceID != configured?.workspaceID ||
+            !apiKey.isEmpty || (hasSavedKey && !useSavedKey))
     }
 
-    private var canSave: Bool { hasChanges && (!useCustom || draft != nil) }
-    private var savedCustomProvider: CustomAIProvider? {
-        guard useCustom, !hasChanges, configured?.enabled == true else { return nil }
-        return configured
+    private var canSave: Bool { hasChanges && (selection == .codex || (draft != nil && !needsAPIKey)) }
+    private var savedProvider: CustomAIProvider? {
+        selection == .codex || hasChanges ? nil : configured
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if summarizeSavedProvider, !editingProvider, let provider = savedCustomProvider {
+            if summarizeSavedProvider, !editingProvider, let provider = savedProvider {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Label("Custom endpoint saved", systemImage: "checkmark.circle.fill")
+                        Label("\(selection.title) saved", systemImage: "checkmark.circle.fill")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(DaylistStyle.connected)
                         Text(verbatim: provider.model)
@@ -58,16 +71,31 @@ struct AIProviderControls: View {
                 }
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { providerChoices }
-                    VStack(spacing: 10) { providerChoices }
+                    VStack(spacing: 10) {
+                        HStack(spacing: 10) {
+                            providerChoice(.codex)
+                            providerChoice(.custom)
+                        }
+                        HStack(spacing: 10) {
+                            providerChoice(.claude)
+                            providerChoice(.gemini)
+                        }
+                    }
+                    VStack(spacing: 10) {
+                        ForEach(AIProviderKind.allCases, id: \.self) { providerChoice($0) }
+                    }
                 }
 
-                if useCustom { customFields }
+                if selection != .codex {
+                    externalFields
+                } else if !summarizeSavedProvider && store.connectorAccess != .ready {
+                    ConnectorSetupCard()
+                }
             }
 
             if hasChanges {
                 HStack(spacing: 12) {
-                    Text(configured?.enabled == true ? "Currently using \(configured?.model ?? "")" : "Currently using Codex")
+                    Text("Currently using \(activeConfiguration?.model ?? activeProvider.title)")
                         .font(.system(size: 12))
                         .foregroundStyle(DaylistStyle.muted)
                         .lineLimit(2)
@@ -76,7 +104,7 @@ struct AIProviderControls: View {
                         .buttonStyle(DaylistButtonStyle())
                         .disabled(!canSave)
                 }
-            } else if let provider = savedCustomProvider {
+            } else if let provider = savedProvider {
                 savedProviderActions(provider)
             }
             if let saveError {
@@ -86,29 +114,41 @@ struct AIProviderControls: View {
         .frame(maxWidth: 720, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear(perform: sync)
-        .onChange(of: configured) { sync() }
+        .onChange(of: activeProvider) { sync() }
+        .onChange(of: activeConfiguration) { sync() }
         .onChange(of: normalizedBaseURL) { modelListRevision &+= 1 }
         .onChange(of: apiKey) { modelListRevision &+= 1 }
+        .onChange(of: workspaceID) { modelListRevision &+= 1 }
         .onChange(of: useSavedKey) { modelListRevision &+= 1 }
-        .onChange(of: savedCustomProvider) { clearConnectionTest() }
+        .onChange(of: savedProvider) { clearConnectionTest() }
         .onDisappear(perform: clearConnectionTest)
         .task(id: testingConnection) {
             if testingConnection { await testConnection() }
         }
     }
 
-    @ViewBuilder private var providerChoices: some View {
-        providerChoice("Codex", detail: "Use your installed setup", symbol: "chevron.left.forwardslash.chevron.right", custom: false)
-        providerChoice("Custom endpoint", detail: "OpenRouter, LiteLLM, or your own", symbol: "link", custom: true)
-    }
-
-    private func providerChoice(_ title: String, detail: String, symbol: String, custom: Bool) -> some View {
-        let selected = useCustom == custom
+    private func providerChoice(_ kind: AIProviderKind) -> some View {
+        let detail: String
+        let symbol: String
+        switch kind {
+        case .codex:
+            detail = "ChatGPT sign-in or local Codex setup"
+            symbol = "chevron.left.forwardslash.chevron.right"
+        case .claude:
+            detail = "Claude Console API key"
+            symbol = "asterisk"
+        case .gemini:
+            detail = "Google AI Studio API key"
+            symbol = "sparkles"
+        case .custom:
+            detail = "OpenRouter, LiteLLM, or your own"
+            symbol = "link"
+        }
+        let selected = selection == kind
         return Button {
-            useCustom = custom
-            showModels = false
-            focusedField = nil
-            saveError = nil
+            guard selection != kind else { return }
+            manualModel = false
+            loadFields(for: kind)
         } label: {
             HStack(spacing: 11) {
                 Image(systemName: symbol)
@@ -119,7 +159,7 @@ struct AIProviderControls: View {
                                 in: RoundedRectangle(cornerRadius: DaylistStyle.controlRadius))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(DaylistStyle.ink)
+                    Text(kind.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(DaylistStyle.ink)
                     Text(detail).font(.system(size: 11)).foregroundStyle(DaylistStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -139,7 +179,7 @@ struct AIProviderControls: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private var customFields: some View {
+    private var externalFields: some View {
         VStack(alignment: .leading, spacing: 12) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 12) { endpointFields }
@@ -158,6 +198,22 @@ struct AIProviderControls: View {
     }
 
     @ViewBuilder private var endpointFields: some View {
+        if selection == .custom { baseURLField }
+        apiKeyField
+        if selection == .claude {
+            VStack(alignment: .leading, spacing: 6) {
+                input("Workspace ID (optional)", field: .workspaceID) {
+                    TextField("Workspace ID (optional)", text: $workspaceID,
+                              prompt: Text("wrkspc_…").foregroundStyle(DaylistStyle.muted))
+                }
+                Text("For organization-scoped Claude keys.")
+                    .font(.system(size: 11)).foregroundStyle(DaylistStyle.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var baseURLField: some View {
         VStack(alignment: .leading, spacing: 6) {
             input("Base URL", field: .baseURL) {
                 TextField("Base URL", text: $baseURL,
@@ -173,10 +229,14 @@ struct AIProviderControls: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    private var apiKeyField: some View {
         VStack(alignment: .leading, spacing: 8) {
             input("API key", field: .apiKey) {
                 SecureField("API key", text: $apiKey,
-                            prompt: Text(hasSavedKey && useSavedKey ? "Saved in Keychain" : "Enter a key if required")
+                            prompt: Text(hasSavedKey && useSavedKey ? "Saved in Keychain" :
+                                            selection == .custom ? "Enter a key if required" : "Enter your \(selection.title) API key")
                                 .foregroundStyle(DaylistStyle.muted))
                     .onSubmit {
                         if manualModel { focusedField = .model }
@@ -188,6 +248,18 @@ struct AIProviderControls: View {
                     .font(.system(size: 12))
                     .toggleStyle(.checkbox).controlSize(.small)
             }
+            if !hasSavedKey, let keyURL {
+                Link(selection == .claude ? "Get a key in Claude Console" : "Get a key in Google AI Studio", destination: keyURL)
+                    .font(.system(size: 11))
+            }
+        }
+    }
+
+    private var keyURL: URL? {
+        switch selection {
+        case .claude: return URL(string: "https://platform.claude.com/keys/api-keys")
+        case .gemini: return URL(string: "https://aistudio.google.com/apikey")
+        case .codex, .custom: return nil
         }
     }
 
@@ -200,7 +272,7 @@ struct AIProviderControls: View {
                     Button("Browse models", action: browseModels)
                         .buttonStyle(.link)
                         .font(.system(size: 12))
-                        .disabled(normalizedBaseURL == nil)
+                        .disabled(!canLoadModels)
                 }
             }
             if manualModel {
@@ -211,9 +283,11 @@ struct AIProviderControls: View {
                 }
             } else {
                 ProviderModelPicker(model: $model, isPresented: $showModels,
-                                    canLoad: normalizedBaseURL != nil, credentialsRevision: modelListRevision,
+                                    canLoad: canLoadModels, credentialsRevision: modelListRevision,
+                                    disabledPrompt: needsAPIKey ? "Enter an API key first" : "Enter a base URL first",
                                     open: browseModels) {
-                    try await store.loadProviderModels(baseURL: baseURL, apiKey: apiKey, useSavedKey: useSavedKey)
+                    try await store.loadProviderModels(kind: selection, baseURL: baseURL, apiKey: apiKey,
+                                                       useSavedKey: useSavedKey, workspaceID: workspaceID)
                 } enterManually: {
                     manualModel = true
                     focusedField = .model
@@ -294,7 +368,7 @@ struct AIProviderControls: View {
     }
 
     private func browseModels() {
-        guard normalizedBaseURL != nil else { return }
+        guard canLoadModels else { return }
         focusedField = nil
         manualModel = false
         showModels = true
@@ -320,7 +394,7 @@ struct AIProviderControls: View {
     private func apply() {
         guard canSave else { return }
         do {
-            try store.setAIProvider(useCustom ? draft : nil, apiKey: apiKey, useSavedKey: useSavedKey)
+            try store.setAIProvider(selection == .codex ? nil : draft, kind: selection, apiKey: apiKey, useSavedKey: useSavedKey)
             editingProvider = false
             sync()
         } catch {
@@ -329,9 +403,15 @@ struct AIProviderControls: View {
     }
 
     private func sync() {
-        useCustom = configured?.enabled == true
-        baseURL = configured?.baseURL ?? ""
+        if selection != activeProvider { manualModel = false }
+        loadFields(for: activeProvider)
+    }
+
+    private func loadFields(for kind: AIProviderKind) {
+        selection = kind
+        baseURL = kind.fixedBaseURL ?? configured?.baseURL ?? ""
         model = configured?.model ?? ""
+        workspaceID = configured?.workspaceID ?? ""
         apiKey = ""
         useSavedKey = true
         saveError = nil

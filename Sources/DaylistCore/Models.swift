@@ -180,17 +180,40 @@ public struct ScanResult: Codable, Sendable {
     public var isComplete: Bool { !sources.isEmpty && sources.allSatisfy { $0.status == "ok" } }
 }
 
+public enum AIProviderKind: String, CaseIterable, Sendable {
+    case codex, claude, gemini, custom
+
+    public var title: String {
+        switch self {
+        case .codex: return "ChatGPT / Codex"
+        case .claude: return "Claude"
+        case .gemini: return "Gemini"
+        case .custom: return "Custom endpoint"
+        }
+    }
+
+    public var fixedBaseURL: String? {
+        switch self {
+        case .claude: return "https://api.anthropic.com/v1"
+        case .gemini: return "https://generativelanguage.googleapis.com/v1beta/openai"
+        case .codex, .custom: return nil
+        }
+    }
+}
+
 public struct CustomAIProvider: Codable, Equatable, Sendable {
     public let baseURL: String
     public let model: String
     public var enabled = true
     public var credentialID: UUID?
+    public var workspaceID: String?
 
-    public init?(baseURL: String, model: String) {
+    public init?(baseURL: String, model: String, workspaceID: String? = nil) {
         let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !model.isEmpty, let baseURL = Self.normalizedBaseURL(baseURL) else { return nil }
         self.baseURL = baseURL
         self.model = model
+        self.workspaceID = workspaceID
     }
 
     public static func normalizedBaseURL(_ baseURL: String) -> String? {
@@ -226,6 +249,21 @@ public struct AppSettings: Codable, Sendable {
     public var monitorsMessages: Bool { messageMonitoring ?? automatic }
     public var codexPath = ""
     public var customAIProvider: CustomAIProvider?
+    public var selectedAIProvider: String?
+    public var savedAIProviders: [String: CustomAIProvider]?
+    public var activeAIProvider: AIProviderKind {
+        selectedAIProvider.flatMap(AIProviderKind.init(rawValue:))
+            ?? (customAIProvider?.enabled == true ? .custom : .codex)
+    }
+
+    public func aiConfiguration(for kind: AIProviderKind) -> CustomAIProvider? {
+        switch kind {
+        case .codex: return nil
+        case .custom: return customAIProvider
+        case .claude, .gemini: return savedAIProviders?[kind.rawValue]
+        }
+    }
+
     public var finishedSetup: Bool?
     public var selectedWorkspace: TaskWorkspace?
     public var darkMode: Bool?

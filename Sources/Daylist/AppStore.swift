@@ -72,7 +72,9 @@ final class AppStore: ObservableObject {
     var darkMode: Bool { saved.settings.darkMode ?? false }
     var needsSetup: Bool { saved.settings.finishedSetup == false }
     var showsSources: Bool {
-        if saved.settings.customAIProvider?.credentialID != nil { return true }
+        if AIProviderKind.allCases.contains(where: { saved.settings.aiConfiguration(for: $0)?.credentialID != nil }) {
+            return true
+        }
         switch connectorAccess {
         case .signedOut, .ready, .unavailable: return true
         case .unchecked, .needsCodex: return false
@@ -302,9 +304,11 @@ final class AppStore: ObservableObject {
     }
 
     private struct ProviderRequest: Encodable, Sendable {
+        let provider: String?
         let baseURL: String
         let model: String?
         let apiKey: String?
+        let workspaceID: String?
     }
 
     private struct ScanRequest: Encodable {
@@ -325,9 +329,15 @@ final class AppStore: ObservableObject {
         let result: ScanResult
         do {
             let inference: ProviderRequest?
-            if let provider = snapshot.settings.customAIProvider, provider.enabled {
-                inference = try savedProviderRequest(provider)
-            } else { inference = nil }
+            let kind = snapshot.settings.activeAIProvider
+            if kind == .codex {
+                inference = nil
+            } else {
+                guard let provider = snapshot.settings.aiConfiguration(for: kind) else {
+                    throw DaylistError.message("Save \(kind.title) in Settings → AI provider.")
+                }
+                inference = try savedProviderRequest(provider, kind: kind)
+            }
             let request = try await Task.detached(priority: .userInitiated) {
                 var windows = [String: MessageWindow]()
                 var cutoffs = [String: Int]()
@@ -640,54 +650,89 @@ final class AppStore: ObservableObject {
 
     func updateSettings(_ change: (inout AppSettings) -> Void) { change(&saved.settings); persist() }
 
-    func loadProviderModels(baseURL: String, apiKey: String, useSavedKey: Bool) async throws -> [String] {
-        guard !previewMode, let baseURL = CustomAIProvider.normalizedBaseURL(baseURL) else {
+    func loadProviderModels(kind: AIProviderKind = .custom, baseURL: String, apiKey: String,
+                            useSavedKey: Bool, workspaceID: String? = nil) async throws -> [String] {
+        guard !previewMode, kind != .codex,
+              let baseURL = CustomAIProvider.normalizedBaseURL(kind.fixedBaseURL ?? baseURL) else {
             throw DaylistError.message("Enter a valid base URL to load models.")
         }
         let enteredKey = try Self.validatedProviderKey(apiKey)
         let key: String?
         if !enteredKey.isEmpty {
             key = enteredKey
-        } else if useSavedKey, let savedProvider = saved.settings.customAIProvider,
+        } else if useSavedKey, let savedProvider = saved.settings.aiConfiguration(for: kind),
                   savedProvider.baseURL == baseURL, savedProvider.credentialID != nil {
             key = try providerKeys.read(savedProvider)
         } else {
             key = nil
         }
-        let request = try JSONEncoder().encode(ProviderRequest(baseURL: baseURL, model: nil, apiKey: key))
+        let request = try JSONEncoder().encode(providerRequest(kind: kind, baseURL: baseURL, model: nil,
+                                                               apiKey: key, workspaceID: workspaceID))
         let response = try await callBridge("provider-models", request, "", nil) { _ in }
         return try JSONDecoder().decode([String].self, from: response)
     }
 
     func testProviderConnection() async throws {
-        guard !previewMode, let provider = saved.settings.customAIProvider, provider.enabled else {
-            throw DaylistError.message("Save your custom endpoint before testing the connection.")
+        let kind = saved.settings.activeAIProvider
+        guard !previewMode, let provider = saved.settings.aiConfiguration(for: kind) else {
+            throw DaylistError.message("Save your API provider before testing the connection.")
         }
-        let request = try JSONEncoder().encode(savedProviderRequest(provider))
+        let request = try JSONEncoder().encode(savedProviderRequest(provider, kind: kind))
         _ = try await callBridge("provider-test", request, "", nil) { _ in }
     }
 
-    private func savedProviderRequest(_ provider: CustomAIProvider) throws -> ProviderRequest {
+    private func savedProviderRequest(_ provider: CustomAIProvider, kind: AIProviderKind) throws -> ProviderRequest {
+        guard kind.fixedBaseURL.map({ $0 == provider.baseURL }) != false else {
+            throw DaylistError.message("Save \(kind.title) again in Settings → AI provider.")
+        }
         let key = try provider.credentialID.map { _ in try providerKeys.read(provider) }
-        return ProviderRequest(baseURL: provider.baseURL, model: provider.model, apiKey: key)
+        return try providerRequest(kind: kind, baseURL: provider.baseURL, model: provider.model, apiKey: key,
+                                   workspaceID: provider.workspaceID)
     }
 
-    func setAIProvider(_ provider: CustomAIProvider?, apiKey: String, useSavedKey: Bool) throws {
+    private func providerRequest(kind: AIProviderKind, baseURL: String, model: String?, apiKey: String?,
+                                 workspaceID: String?) throws -> ProviderRequest {
+        if kind.fixedBaseURL != nil, apiKey?.isEmpty != false {
+            throw DaylistError.message("Enter a \(kind.title) API key.")
+        }
+        return ProviderRequest(provider: kind == .custom ? nil : kind.rawValue, baseURL: baseURL,
+                               model: model, apiKey: apiKey, workspaceID: try Self.validatedWorkspaceID(workspaceID, for: kind))
+    }
+
+    func setAIProvider(_ provider: CustomAIProvider?, kind: AIProviderKind = .custom,
+                       apiKey: String, useSavedKey: Bool) throws {
         guard !previewMode, canSave else { throw DaylistError.message("Daylist can’t save settings right now.") }
-        let previous = saved.settings.customAIProvider
+        let previous = provider == nil ? nil : saved.settings.aiConfiguration(for: kind)
         var next = saved
         var inserted: CustomAIProvider?
         if var provider {
+            guard kind != .codex, kind.fixedBaseURL.map({ $0 == provider.baseURL }) != false else {
+                throw DaylistError.message("Choose the provider’s API endpoint.")
+            }
             provider.enabled = true
+            provider.workspaceID = try Self.validatedWorkspaceID(provider.workspaceID, for: kind)
             let key = try Self.validatedProviderKey(apiKey)
             provider.credentialID = useSavedKey && previous?.baseURL == provider.baseURL ? previous?.credentialID : nil
+            if kind.fixedBaseURL != nil, key.isEmpty, provider.credentialID == nil {
+                throw DaylistError.message("Enter a \(kind.title) API key.")
+            }
             if !key.isEmpty {
                 provider.credentialID = UUID()
                 try providerKeys.insert(provider, key)
                 inserted = provider
             }
-            next.settings.customAIProvider = provider
+            if kind == .custom {
+                next.settings.customAIProvider = provider
+            } else {
+                var configurations = next.settings.savedAIProviders ?? [:]
+                configurations[kind.rawValue] = provider
+                next.settings.savedAIProviders = configurations
+            }
+            next.settings.selectedAIProvider = kind.rawValue
         } else {
+            next.settings.selectedAIProvider = AIProviderKind.codex.rawValue
+        }
+        if next.settings.activeAIProvider != .custom {
             next.settings.customAIProvider?.enabled = false
         }
         do { try save(next) }
@@ -695,9 +740,19 @@ final class AppStore: ObservableObject {
             if let inserted { providerKeys.remove(inserted) }
             throw DaylistError.message("Daylist couldn’t save the AI provider settings.")
         }
-        if let previous, previous.credentialID != next.settings.customAIProvider?.credentialID {
+        if let previous, let identifier = previous.credentialID,
+           identifier != next.settings.aiConfiguration(for: kind)?.credentialID {
             providerKeys.remove(previous)
         }
+    }
+
+    private static func validatedWorkspaceID(_ workspaceID: String?, for kind: AIProviderKind) throws -> String? {
+        guard kind == .claude, let value = workspaceID?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty else { return nil }
+        guard value.range(of: "^[A-Za-z0-9_-]{1,128}$", options: .regularExpression) != nil else {
+            throw DaylistError.message("Enter a valid Claude workspace ID.")
+        }
+        return value
     }
 
     private static func validatedProviderKey(_ value: String) throws -> String {

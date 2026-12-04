@@ -9,7 +9,8 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "Sources/Daylist/Resources"))
 import daylist_bridge as bridge
-from custom_model import CustomAIClient
+import custom_model
+from custom_model import CustomAIClient, model_client
 from source_paging import PageError
 
 
@@ -18,13 +19,15 @@ def completion(**message):
 
 
 class CustomModelTests(unittest.TestCase):
-    def endpoint(self, *replies):
+    def endpoint(self, *replies, received_headers=None):
         received = []
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 received.append((self.path, self.headers.get("Authorization"), payload, self.command))
+                if received_headers is not None:
+                    received_headers.append({name.lower(): value for name, value in self.headers.items()})
                 status, headers, body = replies[len(received) - 1] if len(received) <= len(replies) else (500, {}, {})
                 data = json.dumps(body).encode()
                 self.send_response(status)
@@ -110,6 +113,77 @@ class CustomModelTests(unittest.TestCase):
             CustomAIClient({"baseURL": url, "apiKey": "mock-key", "model": "chat-model"}).test_connection()
         self.assertNotIn("mock-key", str(error.exception))
         self.assertEqual([request[0] for request in requests], ["/chat/completions"])
+
+    def test_claude_uses_messages_and_replays_tool_results_in_one_user_turn(self):
+        headers = []
+        blocks = [
+            {"type": "thinking", "thinking": "Check the source", "signature": "fixture"},
+            {"type": "tool_use", "id": "toolu_one", "name": "daylist_source_tools", "input": {"source": "jira"}},
+            {"type": "tool_use", "id": "toolu_two", "name": "daylist_read_source", "input": {"source": "jira"}},
+        ]
+        url, requests = self.endpoint(
+            (200, {}, {"data": [{"id": "claude-z"}], "has_more": True, "last_id": "claude-z"}),
+            (200, {}, {"data": [{"id": "claude-a"}], "has_more": False}),
+            (200, {}, {"content": [{"type": "text", "text": "OK"}], "stop_reason": "end_turn"}),
+            (200, {}, {"content": blocks, "stop_reason": "tool_use"}),
+            (200, {}, {"content": [{"type": "text", "text": '{"tasks": []}'}], "stop_reason": "end_turn"}),
+            received_headers=headers,
+        )
+        tools = [{"name": name, "description": "Read from the test source", "inputSchema": {"type": "object"}}
+                 for name in ("daylist_source_tools", "daylist_read_source")]
+        gateway = Mock(remaining=2, specs=tools)
+        gateway.handle.side_effect = [{"tools": ["jira.get_issue"]}, {"issue": "APP-1"}]
+        config = {"provider": "claude", "apiKey": "claude-key", "model": "claude-z", "workspaceID": "wrkspc_fixture"}
+        with patch.object(custom_model, "CLAUDE_URL", url + "/v1"):
+            provider = model_client({**config, "baseURL": "https://example.test"})
+        self.assertEqual(provider.list_models(), ["claude-a", "claude-z"])
+        self.assertIsNone(provider.test_connection())
+        self.assertEqual(provider.infer("Review Jira", {}, "Check for tasks.", gateway), {"tasks": []})
+
+        self.assertEqual([request[0] for request in requests],
+                         ["/v1/models?limit=100", "/v1/models?limit=100&after_id=claude-z"] + ["/v1/messages"] * 3)
+        self.assertTrue(all(header.get("x-api-key") == "claude-key" and "authorization" not in header
+                            and header.get("anthropic-workspace-id") == "wrkspc_fixture"
+                            and header.get("anthropic-version") == "2023-06-01" for header in headers))
+        self.assertEqual(requests[2][2], {"model": "claude-z", "max_tokens": 16,
+                                        "messages": [{"role": "user", "content": "Reply with OK."}]})
+        first = requests[3][2]
+        self.assertTrue(first["system"].startswith("Check for tasks."))
+        self.assertEqual([item["input_schema"] for item in first["tools"]], [{"type": "object"}] * 2)
+        assistant, tool_results = requests[4][2]["messages"][-2:]
+        self.assertEqual(assistant, {"role": "assistant", "content": blocks})
+        self.assertEqual(tool_results["role"], "user")
+        self.assertEqual([(result["type"], result["tool_use_id"], json.loads(result["content"]))
+                          for result in tool_results["content"]], [
+            ("tool_result", "toolu_one", {"tools": ["jira.get_issue"]}),
+            ("tool_result", "toolu_two", {"issue": "APP-1"}),
+        ])
+
+    def test_gemini_uses_the_compatible_api_and_preserves_tool_signatures(self):
+        signature = {"google": {"thought_signature": "fixture"}}
+        tool = {"type": "function", "id": "call_gemini", "extra_content": signature,
+                "function": {"name": "daylist_read_source", "arguments": '{"source": "jira"}'}}
+        url, requests = self.endpoint(
+            (200, {}, {"data": [{"id": "gemini-fixture"}]}),
+            (200, {}, completion(content="OK")),
+            (200, {}, completion(content=None, tool_calls=[tool], extra_content=signature)),
+            (200, {}, completion(content='{"tasks": []}')),
+        )
+        gateway = Mock(remaining=1, specs=[{"name": "daylist_read_source", "description": "Read source",
+                                           "inputSchema": {"type": "object"}}])
+        gateway.handle.return_value = {"issue": "APP-1"}
+        with patch.object(custom_model, "GEMINI_URL", url + "/v1beta/openai"):
+            provider = model_client({"provider": "gemini", "model": "gemini-fixture", "apiKey": "gemini-key"})
+        self.assertEqual(provider.list_models(), ["gemini-fixture"])
+        self.assertIsNone(provider.test_connection())
+        self.assertEqual(provider.infer("Review Jira", {}, "Check for tasks.", gateway), {"tasks": []})
+        self.assertEqual([request[0] for request in requests],
+                         ["/v1beta/openai/models"] + ["/v1beta/openai/chat/completions"] * 3)
+        self.assertEqual({request[1] for request in requests}, {"Bearer gemini-key"})
+        assistant, tool_result = requests[-1][2]["messages"][-2:]
+        self.assertEqual(assistant, {"role": "assistant", "content": None, "extra_content": signature, "tool_calls": [tool]})
+        self.assertEqual(tool_result["tool_call_id"], "call_gemini")
+        self.assertEqual(json.loads(tool_result["content"]), {"issue": "APP-1"})
 
     def test_scan_uses_custom_model_and_limits_calls_to_the_selected_read_only_source(self):
         issue_url = "https://example.atlassian.net/browse/APP-10"

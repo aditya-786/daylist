@@ -10,6 +10,7 @@ struct ProviderModelPicker: View {
     @Binding var isPresented: Bool
     let canLoad: Bool
     let credentialsRevision: Int
+    var disabledPrompt = "Enter a base URL first"
     let open: () -> Void
     let load: () async throws -> [String]
     let enterManually: () -> Void
@@ -22,7 +23,7 @@ struct ProviderModelPicker: View {
 
     private var selectionLabel: String {
         if !model.isEmpty { return model }
-        return canLoad ? "Choose a model" : "Enter a base URL first"
+        return canLoad ? "Choose a model" : disabledPrompt
     }
 
     var body: some View {

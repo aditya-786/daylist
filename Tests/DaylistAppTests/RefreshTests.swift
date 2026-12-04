@@ -245,6 +245,77 @@ final class RefreshTests: XCTestCase {
         XCTAssertEqual(try file.load().settings.customAIProvider, provider)
     }
 
+    func testSwitchingAIProvidersKeepsEachModelAndKeyAcrossLaunches() async throws {
+        let file = try stateFile([.gmail])
+        var state = try file.load()
+        var custom = try XCTUnwrap(CustomAIProvider(baseURL: "https://gateway.example/v1", model: "custom-model"))
+        let customID = UUID()
+        custom.credentialID = customID
+        state.settings.customAIProvider = custom
+        try file.save(state)
+
+        var keys = [customID: "custom-key"]
+        let keyStore = ProviderKeys { provider in
+            try XCTUnwrap(provider.credentialID.flatMap { keys[$0] })
+        } insert: { provider, secret in
+            keys[try XCTUnwrap(provider.credentialID)] = secret
+        } remove: { provider in
+            if let id = provider.credentialID { keys.removeValue(forKey: id) }
+        }
+        var requests: [(String, [String: String]?)] = []
+        let bridge: AppStore.BridgeCall = { command, data, _, _, _ in
+            if command == "connections" { return Data(#"{"signedIn":true,"connections":[]}"#.utf8) }
+            if command == "scan" {
+                let request = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                requests.append((command, request["inference"] as? [String: String]))
+                return try JSONEncoder().encode(ScanResult(tasks: [], sources: [
+                    SourceReport(source: .gmail, status: "ok", detail: "Read")
+                ], summary: "Done"))
+            }
+            requests.append((command, try JSONDecoder().decode([String: String].self, from: data)))
+            return command == "provider-models" ? Data(#"["claude-model"]"#.utf8) : Data(#"{"ok":true}"#.utf8)
+        }
+        let arguments = ["--state", file.url.path, "--no-auto-scan"]
+        let app = AppStore(arguments: arguments, providerKeys: keyStore, callBridge: bridge)
+        XCTAssertEqual(app.saved.settings.activeAIProvider, .custom)
+
+        let claudeURL = try XCTUnwrap(AIProviderKind.claude.fixedBaseURL)
+        let geminiURL = try XCTUnwrap(AIProviderKind.gemini.fixedBaseURL)
+        let claude = try XCTUnwrap(CustomAIProvider(baseURL: claudeURL, model: "claude-model", workspaceID: "wrkspc_fixture"))
+        let gemini = try XCTUnwrap(CustomAIProvider(baseURL: geminiURL, model: "gemini-model"))
+        XCTAssertThrowsError(try app.setAIProvider(claude, kind: .claude, apiKey: "", useSavedKey: true))
+        XCTAssertThrowsError(try app.setAIProvider(custom, kind: .claude, apiKey: "claude-key", useSavedKey: false))
+        try app.setAIProvider(claude, kind: .claude, apiKey: "claude-key", useSavedKey: true)
+        try app.setAIProvider(gemini, kind: .gemini, apiKey: "gemini-key", useSavedKey: true)
+        XCTAssertEqual(Set(keys.values), ["custom-key", "claude-key", "gemini-key"])
+        let savedJSON = try String(contentsOf: file.url, encoding: .utf8)
+        XCTAssertTrue(keys.values.allSatisfy { !savedJSON.contains($0) })
+
+        let relaunched = AppStore(arguments: arguments, providerKeys: keyStore, callBridge: bridge)
+        try await waitFor { relaunched.connectorAccess == .ready }
+        XCTAssertEqual(relaunched.saved.settings.activeAIProvider, .gemini)
+        try await relaunched.testProviderConnection()
+        let models = try await relaunched.loadProviderModels(kind: .claude, baseURL: custom.baseURL, apiKey: "",
+                                                            useSavedKey: true, workspaceID: claude.workspaceID)
+        XCTAssertEqual(models, ["claude-model"])
+        let savedClaude = try XCTUnwrap(relaunched.saved.settings.aiConfiguration(for: .claude))
+        try relaunched.setAIProvider(savedClaude, kind: .claude, apiKey: "", useSavedKey: true)
+        relaunched.refresh()
+        try await waitFor { !relaunched.isRefreshing && requests.count == 3 }
+        try relaunched.setAIProvider(nil, kind: .codex, apiKey: "", useSavedKey: true)
+        relaunched.refresh()
+        try await waitFor { !relaunched.isRefreshing && requests.count == 4 }
+        XCTAssertEqual(requests.map { $0.0 }, ["provider-test", "provider-models", "scan", "scan"])
+        XCTAssertEqual(requests[0].1, ["provider": "gemini", "baseURL": geminiURL,
+                                       "apiKey": "gemini-key", "model": gemini.model])
+        XCTAssertEqual(requests[1].1, ["provider": "claude", "baseURL": claudeURL,
+                                       "apiKey": "claude-key", "workspaceID": "wrkspc_fixture"])
+        XCTAssertEqual(requests[2].1, ["provider": "claude", "baseURL": claudeURL, "apiKey": "claude-key",
+                                       "workspaceID": "wrkspc_fixture", "model": claude.model])
+        XCTAssertNil(requests[3].1)
+        XCTAssertEqual(keys[customID], "custom-key")
+    }
+
     func testSwitchingScopesEveryPageAndRememberedSettingsWithoutScanning() async throws {
         let file = try stateFile([.gmail, .slack])
         var initial = try file.load()

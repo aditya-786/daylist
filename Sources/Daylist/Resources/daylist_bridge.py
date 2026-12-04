@@ -26,7 +26,7 @@ import threading
 import time
 import unicodedata
 from urllib.parse import parse_qs, unquote, urlsplit
-from custom_model import CustomAIClient
+from custom_model import model_client
 from production_reviews import run_urls, task_from_notice, verify_candidates
 from scan_queue import ResumeScan
 from source_paging import PageError, linked_mailboxes, provider_error, slack_ref
@@ -840,7 +840,7 @@ def verify_deployments(server, request, cwd):
 
 def scan(server, request, cwd, probe=False):
     inference = request.get("inference")
-    custom_model = CustomAIClient(inference) if inference is not None and not probe else None
+    custom_model = model_client(inference) if inference is not None and not probe else None
     sources = [s for s in dict.fromkeys(request.get("sources", ["gmail", "slack"])) if s in SOURCE_NAMES]
     if not sources:
         raise BridgeError("Choose at least one source in Settings.")
@@ -1168,10 +1168,10 @@ def main():
         payload = sys.stdin.read()
         request = json.loads(payload) if payload.strip() else {}
         if args.command == "provider-models":
-            emit("result", result=CustomAIClient(request).list_models())
+            emit("result", result=model_client(request).list_models())
             return 0
         if args.command == "provider-test":
-            CustomAIClient(request).test_connection()
+            model_client(request).test_connection()
             emit("result", result={"ok": True})
             return 0
         # An empty private directory keeps unrelated repository instructions out of the scan.

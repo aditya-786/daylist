@@ -18,7 +18,7 @@ struct ProviderKeys {
         return key
     } insert: { provider, key in
         var item = try keychainItem(for: provider)
-        item[kSecAttrLabel as String] = "Daylist custom AI API key"
+        item[kSecAttrLabel as String] = "Daylist AI provider API key"
         item[kSecValueData as String] = Data(key.utf8)
         guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else {
             throw DaylistError.message("Couldn’t save the API key to macOS Keychain.")

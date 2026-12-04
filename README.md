@@ -4,7 +4,7 @@ Daylist turns action items from **Gmail, Slack, Jira Cloud, Google Calendar, and
 
 [Download Daylist for macOS](https://github.com/aditya-786/daylist/releases/latest/download/Daylist.dmg) · [Project website](https://aditya-786.github.io/daylist/) · [Release notes](https://github.com/aditya-786/daylist/releases) · [Plain-text project guide](docs/llms.txt)
 
-Daylist is free and released under the MIT License. It keeps tasks, settings, and refresh schedules on your Mac. Codex uses your ChatGPT sign-in to read approved sources. Codex or your custom AI provider reviews that content to find action items.
+Daylist is free and released under the MIT License. It keeps tasks, settings, and refresh schedules on your Mac. Codex uses your ChatGPT sign-in to read approved sources. Choose Codex, Claude, Gemini, or a custom AI provider to review that content for action items.
 
 ## Install and connect
 
@@ -15,7 +15,7 @@ The free download is ad-hoc signed. If macOS blocks the first launch, open **Sys
 Daylist 0.11.2 and later check for updates at launch and once a day while running. Use **Daylist → Check for Updates** or the menu bar’s options menu to check sooner. When an update is available, **Update…** opens Sparkle’s install and relaunch dialog. Public releases are available without a GitHub account. If you have 0.11.1, download and install the latest DMG once to enable future in-app updates.
 
 1. Daylist detects Codex from ChatGPT for Mac or the standalone CLI. **Install Codex to connect your apps** offers installation links. [Codex CLI setup](https://learn.chatgpt.com/docs/cli)
-2. Daylist reuses an existing ChatGPT session to access source apps. Choose **Sign in with ChatGPT** under **Connections** when prompted, even if you’ve already saved a custom model provider. The Codex AI option uses your model settings from `~/.codex/config.toml`. [Codex configuration](https://learn.chatgpt.com/docs/config-file/config-reference) · [Codex authentication](https://learn.chatgpt.com/docs/auth)
+2. Daylist reuses an existing ChatGPT session to access source apps. Choose **Sign in with ChatGPT** under **Connections** when prompted. [Codex authentication](https://learn.chatgpt.com/docs/auth)
 3. Choose **Connect** beside an app to install or authorize it in ChatGPT. Daylist checks the connection again when you return. App availability depends on your account and workspace. [ChatGPT and Codex plugins](https://learn.chatgpt.com/docs/plugins)
 4. Turn on **Include** for the connected sources you want to scan, then choose **Find my to-dos**. Return to **Connections** any time to update your sources or list assignments.
 
@@ -23,16 +23,20 @@ The Codex connection is shared with Codex: disabling a source in Daylist exclude
 
 ## AI provider
 
-Daylist uses Codex for task extraction by default. During setup or under **Settings → AI provider**, choose **Custom endpoint** to use an OpenAI-compatible Chat Completions provider. Codex still handles the connected apps and their sign-ins.
+Choose a provider during setup or under **Settings → AI provider**. Daylist keeps each provider’s settings and uses the model you last saved. Codex handles source access through your ChatGPT session.
 
-| Provider | Base URL | Model |
-| --- | --- | --- |
-| OpenRouter | `https://openrouter.ai/api/v1` | The model ID shown in OpenRouter |
-| LiteLLM | `http://localhost:4000` for a local proxy | The model name configured in the proxy |
+| Provider | How to connect |
+| --- | --- |
+| ChatGPT / Codex | Sign in with ChatGPT or use your existing local Codex setup. Daylist reads your Codex model settings from `~/.codex/config.toml`. [Codex configuration](https://learn.chatgpt.com/docs/config-file/config-reference) |
+| Claude | Enter a Claude API key. For an organization-scoped key, enter its workspace ID as well. [Claude API keys](https://platform.claude.com/docs/en/manage-claude/api-keys) |
+| Gemini | Enter a Gemini API key from Google AI Studio. [Gemini API keys](https://aistudio.google.com/docs/api-key) |
+| Custom endpoint | Enter an OpenAI-compatible base URL and an API key if the endpoint requires one. |
 
-Enter the base URL and your provider's API key if required, then open the **Model** dropdown. Daylist loads the list from the endpoint and lets you search by model ID. Choose **Enter model ID** in the dropdown if your endpoint provides model IDs separately.
+Open the **Model** dropdown to load and search the models available through your API provider. Choose **Enter model ID** if your endpoint provides model IDs separately. For a custom endpoint, use the model ID or alias your provider lists.
 
-After saving, choose **Test connection** to check the selected model with a short sample prompt. Daylist stores the saved key in macOS Keychain and sends requests only to the configured endpoint. During scans, the endpoint receives selected source content for task extraction. Use a model that returns JSON and supports function calling for Jira, Google Calendar, and GitHub.
+Example base URLs for **Custom endpoint** are `https://openrouter.ai/api/v1` for OpenRouter and `http://localhost:4000` for a local LiteLLM proxy.
+
+After saving an API provider, choose **Test connection** to check the selected model with a short sample prompt. Daylist stores each API key in macOS Keychain and sends requests only to that provider’s endpoint. During scans, the selected provider receives source content for task extraction. Use a model that returns JSON and supports function calling for Jira, Google Calendar, and GitHub.
 
 ## Lists and rules
 
