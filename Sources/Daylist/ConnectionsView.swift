@@ -27,7 +27,7 @@ struct ConnectionsView: View {
                 if store.needsSetup || store.connectorAccess != .ready {
                     ConnectorSetupCard()
                 }
-                if store.connectorAccess == .ready { directory }
+                if store.showsSources { directory }
                 Label("Daylist saves your tasks and settings on this Mac. Codex connects your apps, and your selected AI provider reviews content for to-dos.",
                       systemImage: "lock").font(.system(size: 12)).foregroundStyle(DaylistStyle.muted)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 3)
@@ -91,7 +91,7 @@ private struct ConnectionRow: View {
 
     private var connection: SourceConnection? { store.connections.first { $0.source == source } }
     private var selected: Bool { store.saved.settings.sources.contains(source) }
-    private var connected: Bool { connection?.connected == true }
+    private var connected: Bool { store.connectorAccess == .ready && connection?.connected == true }
     private var report: SourceReport? { store.saved.sources.first { $0.source == source } }
     private var pending: RefreshSession.Pending? {
         store.saved.activeRefresh?.pending.first { $0.source == source && $0.messageWindow?.recentOnly != true }
@@ -124,7 +124,7 @@ private struct ConnectionRow: View {
                     if connected || selected {
                         Toggle("Include \(source.title) in scans", isOn: Binding(get: { selected }, set: { store.setSource(source, enabled: $0) }))
                             .labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityIdentifier("include.\(source.rawValue)")
-                            .disabled(store.isRefreshing || store.previewMode)
+                            .disabled(store.connectorAccess != .ready || store.isRefreshing || store.previewMode)
                     } else {
                         Text("—").foregroundStyle(DaylistStyle.disabled).accessibilityLabel("Connect \(source.title) to include it")
                     }
@@ -147,19 +147,39 @@ private struct ConnectionRow: View {
         if connected {
             Label("Connected", systemImage: "checkmark.circle.fill")
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(DaylistStyle.connected)
-        } else if store.isCheckingConnections {
-            Text("Checking…").font(.system(size: 12)).foregroundStyle(DaylistStyle.muted)
-        } else if connection == nil {
-            Text("Not checked").font(.system(size: 12)).foregroundStyle(DaylistStyle.muted)
+        } else if let status = setupStatus {
+            Text(status).font(.system(size: 12)).foregroundStyle(DaylistStyle.muted)
         } else {
             connectButton
+        }
+    }
+
+    private var setupStatus: String? {
+        if store.signInProgress != nil { return "Signing in…" }
+        if store.isCheckingConnections { return "Checking…" }
+        switch store.connectorAccess {
+        case .needsCodex: return "Needs Codex"
+        case .signedOut: return "Sign-in needed"
+        case .unchecked, .unavailable: return "Check needed"
+        case .ready: return nil
         }
     }
 
     private var connectButton: some View {
         Button { store.connect(source) } label: { Label("Connect", systemImage: "plus") }
             .buttonStyle(DaylistButtonStyle(kind: .secondary, compact: true))
-            .disabled(store.isCheckingConnections || store.previewMode).accessibilityLabel("Connect \(source.title) with Codex")
+            .disabled(!store.canConnectSources).accessibilityLabel("Connect \(source.title) with Codex")
+    }
+
+    private var connectionHint: String {
+        switch store.connectorAccess {
+        case .needsCodex: return "Install Codex using the setup options above to connect \(source.title)."
+        case .signedOut: return "Sign in with ChatGPT above to connect \(source.title)."
+        case .unchecked, .unavailable: return "Choose Check connections above to check source access."
+        case .ready:
+            if source == .jira { return "Choose Connect and look for Atlassian in ChatGPT to authorize Jira." }
+            return "Choose Connect to authorize \(source.title) in ChatGPT, then return to Daylist."
+        }
     }
 
     private var details: some View {
@@ -175,8 +195,7 @@ private struct ConnectionRow: View {
                 ForEach(origins) { origin in assignmentRow(origin) }
             }
             if !connected {
-                if connection == nil { connectButton }
-                Text("Connect or install the app in ChatGPT, then return to Daylist. You can also choose Check connections.")
+                Text(connectionHint)
                     .font(.system(size: 12)).foregroundStyle(DaylistStyle.muted)
             }
             if source == .github {

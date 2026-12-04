@@ -34,11 +34,15 @@ final class FirstRunTests: XCTestCase {
         XCTAssertEqual(app.selectedPage, .connections)
         XCTAssertTrue(app.saved.settings.sources.isEmpty)
         try await waitUntil { app.connectorAccess == .signedOut && !app.isCheckingConnections }
+        XCTAssertTrue(app.showsSources)
+        XCTAssertFalse(app.canConnectSources)
         app.refresh()
         XCTAssertTrue(scans.isEmpty)
 
         app.signIn()
         try await waitUntil { app.connectorAccess == .ready && !app.isCheckingConnections }
+        XCTAssertTrue(app.showsSources)
+        XCTAssertTrue(app.canConnectSources)
         XCTAssertFalse(app.canFinishSetup)
         app.setSource(.slack, enabled: true)
         XCTAssertTrue(app.canFinishSetup)
@@ -54,12 +58,14 @@ final class FirstRunTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let file = StateFile(url: folder.appendingPathComponent("state.json"))
-        var key: String?
-        let keys = ProviderKeys { _ in
-            try XCTUnwrap(key)
-        } insert: { _, value in
-            key = value
-        } remove: { _ in key = nil }
+        var savedKeys: [UUID: String] = [:]
+        let keys = ProviderKeys { provider in
+            try XCTUnwrap(provider.credentialID.flatMap { savedKeys[$0] })
+        } insert: { provider, value in
+            savedKeys[try XCTUnwrap(provider.credentialID)] = value
+        } remove: { provider in
+            if let id = provider.credentialID { savedKeys.removeValue(forKey: id) }
+        }
         var requests: [[String: String]] = []
         let app = AppStore(arguments: ["--state", file.url.path, "--no-auto-scan"], providerKeys: keys) { command, data, codex, _, _ in
             if command == "connections" { throw DaylistError.codexMissing }
@@ -69,14 +75,19 @@ final class FirstRunTests: XCTestCase {
             return Data(#"{"ok":true}"#.utf8)
         }
         try await waitUntil { app.connectorAccess == .needsCodex && !app.isCheckingConnections }
+        XCTAssertFalse(app.showsSources)
         let provider = try XCTUnwrap(CustomAIProvider(baseURL: "https://example.test/v1", model: "sample-model"))
+        try app.setAIProvider(provider, apiKey: "", useSavedKey: false)
+        XCTAssertFalse(app.showsSources)
         try app.setAIProvider(provider, apiKey: "sample-key", useSavedKey: false)
+        XCTAssertTrue(app.showsSources)
         try await app.testProviderConnection()
 
         XCTAssertEqual(requests, [["baseURL": provider.baseURL, "model": provider.model, "apiKey": "sample-key"]])
         XCTAssertNotNil(try file.load().settings.customAIProvider?.credentialID)
         XCTAssertFalse(try String(contentsOf: file.url, encoding: .utf8).contains("sample-key"))
         XCTAssertTrue(app.needsSetup)
+        XCTAssertFalse(app.canConnectSources)
         XCTAssertFalse(app.canFinishSetup)
     }
 

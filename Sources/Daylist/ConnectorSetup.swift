@@ -48,7 +48,7 @@ struct ConnectorSetupCard: View {
         switch store.connectorAccess {
         case .unchecked: return "Daylist looks for Codex on this Mac and checks whether you’re signed in."
         case .needsCodex: return "Install ChatGPT for Mac or the standalone Codex CLI. Return to Daylist once it’s installed."
-        case .signedOut: return "Sign in with ChatGPT to authorize Gmail, Slack, and other sources through Codex."
+        case .signedOut: return "Sign in with ChatGPT to authorize the source apps below through Codex."
         case .ready: return "Connect the apps you use and turn on Include for the ones you want Daylist to scan."
         case .unavailable(let detail): return detail
         }

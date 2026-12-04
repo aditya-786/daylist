@@ -71,6 +71,13 @@ final class AppStore: ObservableObject {
     }
     var darkMode: Bool { saved.settings.darkMode ?? false }
     var needsSetup: Bool { saved.settings.finishedSetup == false }
+    var showsSources: Bool {
+        if saved.settings.customAIProvider?.credentialID != nil { return true }
+        switch connectorAccess {
+        case .signedOut, .ready, .unavailable: return true
+        case .unchecked, .needsCodex: return false
+        }
+    }
     var canFinishSetup: Bool {
         canSave && needsSetup && connectorAccess == .ready && connections.contains {
             $0.connected && saved.settings.sources.contains($0.source)
@@ -847,7 +854,12 @@ final class AppStore: ObservableObject {
 
     func openSource(_ task: TodoItem) { if let url = task.safeURL { NSWorkspace.shared.open(url) } }
 
+    var canConnectSources: Bool {
+        connectorAccess == .ready && !isCheckingConnections && signInProgress == nil && !previewMode
+    }
+
     func connect(_ source: TaskSource) {
+        guard canConnectSources else { return }
         let url = connections.first(where: { $0.source == source })?.safeInstallURL ?? URL(string: "https://chatgpt.com/apps")!
         if NSWorkspace.shared.open(url) { awaitingConnection = source }
     }
