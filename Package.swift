@@ -13,7 +13,8 @@ let package = Package(
         .executableTarget(name: "Daylist", dependencies: ["DaylistCore", "Sparkle"],
                           resources: [.copy("Resources/DaylistIcon.png"),
                                       .copy("Resources/daylist_bridge.py"), .copy("Resources/scan_queue.py"),
-                                      .copy("Resources/source_paging.py"), .copy("Resources/production_reviews.py")],
+                                      .copy("Resources/source_paging.py"), .copy("Resources/production_reviews.py"),
+                                      .copy("Resources/custom_model.py")],
                           linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
         .testTarget(name: "DaylistCoreTests", dependencies: ["DaylistCore"]),
         .testTarget(name: "DaylistAppTests", dependencies: ["Daylist", "DaylistCore"])

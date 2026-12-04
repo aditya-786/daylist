@@ -65,7 +65,9 @@ final class DaylistCoreTests: XCTestCase {
         let encoder = JSONEncoder()
         let decoder = JSONDecoder()
         let start = date("2026-11-17T09:00:00+05:30")
-        var state = try decoder.decode(SavedState.self, from: encoder.encode(SavedState()))
+        var previous = SavedState()
+        previous.settings.refreshInterval = nil
+        var state = try decoder.decode(SavedState.self, from: encoder.encode(previous))
         XCTAssertNil(state.settings.refreshInterval)
         XCTAssertTrue(state.scheduledRefreshDue(at: start, calendar: calendar))
 
@@ -77,6 +79,18 @@ final class DaylistCoreTests: XCTestCase {
         XCTAssertTrue(state.scheduledRefreshDue(at: start.addingTimeInterval(7200)))
         state.settings.automatic = false
         XCTAssertFalse(state.scheduledRefreshDue(at: start.addingTimeInterval(10800)))
+    }
+
+    func testNewStateRefreshesEveryNinetyMinutes() {
+        let start = date("2026-11-17T09:00:00+05:30")
+        var state = SavedState()
+        state.settings.sources = [.jira]
+        XCTAssertEqual(state.settings.refreshInterval, RefreshInterval(amount: 90, unit: .minutes))
+        state.startRefresh(at: start)
+        let result = ScanResult(tasks: [], sources: [.init(source: .jira, status: "ok", detail: "Read")], summary: "Done")
+        state.applyRefreshBatch(result, finishedSources: [.jira], at: start.addingTimeInterval(60))
+        XCTAssertFalse(state.scheduledRefreshDue(at: start.addingTimeInterval(5399)))
+        XCTAssertTrue(state.scheduledRefreshDue(at: start.addingTimeInterval(5400)))
     }
 
     func testEachConnectionJoinsTheQueueAtItsOwnInterval() {
@@ -117,6 +131,7 @@ final class DaylistCoreTests: XCTestCase {
         let nine = date("2026-11-17T09:00:00+05:30")
         var state = SavedState()
         state.settings.sources = [.gmail, .jira]
+        state.settings.refreshInterval = nil
         state.settings.connectionRefreshIntervals = ["gmail": RefreshInterval(amount: 10, unit: .minutes)]
         state.lastAttempt = yesterday
         state.lastDailySuccess = yesterday
@@ -183,6 +198,7 @@ final class DaylistCoreTests: XCTestCase {
         let start = date("2026-11-17T09:00:00+05:30")
         var state = SavedState()
         state.settings.sources = [.gmail, .slack, .jira]
+        state.settings.refreshInterval = nil
         state.startRefresh(at: start)
         let offline = SourceReport(source: .gmail, status: "error", detail: "Offline", continuation: .retry)
         let slack = SourceReport(source: .slack, status: "partial", detail: "Queued", continuation: .more)

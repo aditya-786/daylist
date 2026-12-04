@@ -2,7 +2,7 @@
 
 > Daylist is a free, MIT-licensed macOS app and menu bar to-do list. It finds action items in Gmail, Slack, Jira Cloud, Google Calendar, and GitHub through Codex.
 
-Daylist supports macOS 14 or later on Apple silicon and Intel. It uses the installed Codex's settings and reuses an existing ChatGPT session automatically. Connector availability depends on the account and workspace. Daylist stores tasks, excerpts, settings, and refresh progress on the Mac. Codex reads the user's selected sources and reviews content online.
+Daylist supports macOS 14 or later on Apple silicon and Intel. It uses the installed Codex's settings and reuses an existing ChatGPT session automatically. Connector availability depends on the account and workspace. Daylist stores tasks, excerpts, settings, and refresh progress on the Mac. Codex reads the user's selected sources. Users can choose Codex or an OpenAI-compatible Chat Completions endpoint for task extraction. New setups run a full refresh every 90 minutes by default.
 
 ## Project and downloads
 

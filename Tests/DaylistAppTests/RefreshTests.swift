@@ -156,6 +156,57 @@ final class RefreshTests: XCTestCase {
         XCTAssertEqual(passes, [["slack"], ["gmail", "slack"]])
     }
 
+    func testCustomProviderStoresKeySeparatelyAndScopesItToTheSavedURL() async throws {
+        let file = try stateFile([.gmail])
+        var keys: [UUID: String] = [:]
+        let keyStore = ProviderKeys { provider in
+            try XCTUnwrap(provider.credentialID.flatMap { keys[$0] })
+        } insert: { provider, secret in
+            keys[try XCTUnwrap(provider.credentialID)] = secret
+        } remove: { provider in
+            if let identifier = provider.credentialID { keys.removeValue(forKey: identifier) }
+        }
+        var requests: [[String: Any]] = []
+        let app = AppStore(arguments: ["--state", file.url.path, "--no-auto-scan"], providerKeys: keyStore) { command, data, _, _, _ in
+            let request = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            if command == "connections" {
+                XCTAssertNil(request["inference"])
+                return Data(#"{"signedIn":true,"connections":[]}"#.utf8)
+            }
+            XCTAssertEqual(command, "scan")
+            requests.append(request)
+            return try JSONEncoder().encode(ScanResult(tasks: [], sources: [
+                SourceReport(source: .gmail, status: "ok", detail: "Read")
+            ], summary: "Done"))
+        }
+        try await waitFor { app.connectorAccess == .ready }
+        let model = try XCTUnwrap(CustomAIProvider(baseURL: "https://openrouter.ai/api/v1/chat/completions/", model: "example/model"))
+        let token = "provider-test-secret"
+        try app.setAIProvider(model, apiKey: token, useSavedKey: true)
+        XCTAssertEqual(try file.load().settings.customAIProvider?.baseURL, "https://openrouter.ai/api/v1")
+        XCTAssertFalse(try String(contentsOf: file.url, encoding: .utf8).contains(token))
+        XCTAssertEqual(Array(keys.values), [token])
+        app.refresh()
+        try await waitFor { !app.isRefreshing && requests.count == 1 }
+        let first = try XCTUnwrap(requests[0]["inference"] as? [String: String])
+        XCTAssertEqual(first, ["baseURL": "https://openrouter.ai/api/v1", "model": "example/model", "apiKey": token])
+
+        let proxy = try XCTUnwrap(CustomAIProvider(baseURL: "http://localhost:4000", model: "local"))
+        try app.setAIProvider(proxy, apiKey: "", useSavedKey: true)
+        XCTAssertTrue(keys.isEmpty)
+        app.refresh()
+        try await waitFor { !app.isRefreshing && requests.count == 2 }
+        let second = try XCTUnwrap(requests[1]["inference"] as? [String: String])
+        XCTAssertEqual(second, ["baseURL": "http://localhost:4000", "model": "local"])
+
+        try app.setAIProvider(nil, apiKey: "", useSavedKey: true)
+        app.refresh()
+        try await waitFor { !app.isRefreshing && requests.count == 3 }
+        XCTAssertNil(requests[2]["inference"])
+        XCTAssertEqual(try file.load().settings.customAIProvider?.enabled, false)
+        XCTAssertEqual(try file.load().settings.customAIProvider?.model, "local")
+    }
+
     func testSwitchingScopesEveryPageAndRememberedSettingsWithoutScanning() async throws {
         let file = try stateFile([.gmail, .slack])
         var initial = try file.load()

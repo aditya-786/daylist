@@ -75,7 +75,7 @@ if [ "$DAYLIST_SIGN_IDENTITY" != "-" ]; then
     done
     codesign "${DAYLIST_SIGN_FLAGS[@]}" "$DAYLIST_SPARKLE_FRAMEWORK"
 fi
-cp "$DAYLIST_ASSETS/"{daylist_bridge,production_reviews,scan_queue,source_paging}.py "$DAYLIST_RESOURCES/"
+cp "$DAYLIST_ASSETS/"{daylist_bridge,production_reviews,scan_queue,source_paging,custom_model}.py "$DAYLIST_RESOURCES/"
 chmod 755 "$DAYLIST_APP/Contents/MacOS/Daylist"
 DAYLIST_ARCHITECTURES="$(lipo -archs "$DAYLIST_APP/Contents/MacOS/Daylist")"
 for architecture in arm64 x86_64; do

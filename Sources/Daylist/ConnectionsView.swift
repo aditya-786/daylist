@@ -23,7 +23,7 @@ struct ConnectionsView: View {
                     ConnectorSetupCard()
                 }
                 if store.connectorAccess == .ready { directory }
-                Label("Daylist saves your tasks and settings on this Mac. Connecting apps and finding new tasks use your ChatGPT account online.",
+                Label("Daylist saves your tasks and settings on this Mac. Codex connects your apps, and your selected AI provider reviews content for to-dos.",
                       systemImage: "lock").font(.system(size: 12)).foregroundStyle(DaylistStyle.muted)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 3)
             }.padding(.horizontal, DaylistStyle.pageInset).padding(.bottom, 16)

@@ -477,6 +477,9 @@ struct PreferencesView: View {
                     }
                     settingNote("Gmail and Slack start with this lookback. Each refresh keeps checking in the background through the time it started. Changing the lookback starts a new search.")
                 }.disabled(store.isRefreshing)
+                SettingsCard(title: "AI provider", symbol: "sparkle") {
+                    AIProviderControls()
+                }
                 SettingsCard(title: "Codex", symbol: "sparkle") {
                     settingNote(store.saved.settings.codexPath.isEmpty
                                 ? "Daylist automatically looks for ChatGPT for Mac and the Codex CLI."
@@ -514,7 +517,7 @@ private struct RefreshFrequencyControls: View {
             Spacer()
             Picker("Refresh frequency", selection: Binding(get: { store.saved.settings.refreshInterval != nil },
                                                            set: { repeats in
-                store.setRefreshInterval(repeats ? RefreshInterval(amount: 10, unit: .minutes) : nil)
+                store.setRefreshInterval(repeats ? AppSettings.defaultRefreshInterval : nil)
             })) {
                 Text("Daily").tag(false)
                 Text("Every…").tag(true)

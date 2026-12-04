@@ -1,0 +1,116 @@
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import sys
+import threading
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "Sources/Daylist/Resources"))
+import daylist_bridge as bridge
+from custom_model import ChatCompletionModel
+from source_paging import PageError
+
+
+def completion(**message):
+    return {"choices": [{"message": {"role": "assistant", **message}}]}
+
+
+class CustomModelTests(unittest.TestCase):
+    def endpoint(self, *replies):
+        received = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                received.append((self.path, self.headers.get("Authorization"), payload))
+                status, headers, body = replies[len(received) - 1] if len(received) <= len(replies) else (500, {}, {})
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = do_POST
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}", received
+
+    def test_message_review_formats_the_request_and_accepts_fenced_json(self):
+        url, requests = self.endpoint((200, {}, completion(content='```json\n{"reviews": []}\n```')))
+        provider = ChatCompletionModel({"baseURL": url + "/v1", "apiKey": "mock-key", "model": "provider/model"})
+        self.assertEqual(provider.infer("Review the messages", bridge.REVIEW_SCHEMA, bridge.BASE_INSTRUCTIONS),
+                         {"reviews": []})
+        path, authorization, request = requests[0]
+        self.assertEqual(path, "/v1/chat/completions")
+        self.assertEqual(authorization, "Bearer mock-key")
+        self.assertEqual(request["model"], "provider/model")
+        self.assertNotIn("tools", request)
+        self.assertEqual(request["messages"][1], {"role": "user", "content": "Review the messages"})
+
+    def test_scan_uses_custom_model_and_limits_calls_to_the_selected_read_only_source(self):
+        issue_url = "https://example.atlassian.net/browse/APP-10"
+        evidence = "Please review the updated quote."
+        task = {"id": "", "actionKey": "review-quote", "title": "Review the quote", "source": "jira",
+                "sourceURL": issue_url, "detail": "Check the latest quote", "evidence": evidence,
+                "due": None, "priority": "normal"}
+        result = {"tasks": [task], "sources": [{"source": "jira", "status": "ok", "detail": "Checked issues"}],
+                  "summary": "Done"}
+
+        def call(identifier, source, name):
+            return {"id": identifier, "type": "function", "function": {"name": "daylist_read_source",
+                    "arguments": json.dumps({"source": source, "tool": name, "argumentsJSON": "{}"})}}
+
+        url, requests = self.endpoint(
+            (200, {}, completion(content=None, tool_calls=[call("denied", "slack", "slack.post"),
+                                                           call("allowed", "jira", "jira.get_issue")])),
+            (200, {}, completion(content=json.dumps(result))),
+        )
+        app = {"id": "jira-app", "runtimeName": "Atlassian", "enabled": True, "callable": True}
+        tool = {"name": "jira.get_issue", "description": "Read an issue", "inputSchema": {"type": "object"},
+                "_meta": {"connector_id": "jira-app"}, "annotations": {"readOnlyHint": True}}
+        server = Mock()
+        answers = {
+            "account/read": {"account": {"type": "chatgpt"}},
+            "app/installed": {"apps": [app]},
+            "app/read": {"apps": [{**app, "toolSummaries": [
+                {"name": tool["name"], "isReadOnly": True, "isEnabled": True}
+            ]}]},
+            "config/read": {"config": {}},
+            "mcpServerStatus/list": {"data": [{"name": "codex_apps", "tools": {"issue": tool}}]},
+            "thread/start": {"thread": {"id": "reader"}},
+            "mcpServer/tool/call": {"structuredContent": {"url": issue_url, "description": evidence}},
+        }
+        server.rpc.side_effect = lambda method, *args, **kwargs: answers[method]
+        request = {"sources": ["jira"], "inference": {"baseURL": url, "model": "jira-model"}}
+        with patch.object(bridge, "emit"), patch.object(bridge, "AppServer") as start_model:
+            final = bridge.scan(server, request, "/tmp")
+        start_model.assert_not_called()
+        reads = [args[1] for args, _ in server.rpc.call_args_list if args[0] == "mcpServer/tool/call"]
+        self.assertEqual(reads, [{"threadId": "reader", "server": "codex_apps", "tool": "jira.get_issue", "arguments": {}}])
+        self.assertEqual([task["title"] for task in final["tasks"]], ["Review the quote"])
+        self.assertEqual(len(requests), 2)
+        self.assertIsNone(requests[0][1])
+        tool_results = requests[1][2]["messages"][-2:]
+        self.assertIn("error", json.loads(tool_results[0]["content"]))
+        self.assertIn(evidence, tool_results[1]["content"])
+
+    def test_redirects_do_not_forward_the_request_and_provider_errors_keep_their_recovery(self):
+        for status, recovery in [(302, "blocked"), (401, "blocked"), (429, "retry")]:
+            with self.subTest(status=status):
+                url, requests = self.endpoint((status, {"Location": "/elsewhere"}, {"error": "mock-key"}))
+                provider = ChatCompletionModel({"baseURL": url, "apiKey": "mock-key", "model": "model"})
+                with self.assertRaises(PageError) as error:
+                    provider.infer("Selected source excerpt", {}, "")
+                self.assertEqual(error.exception.recovery, recovery)
+                self.assertNotIn("mock-key", str(error.exception))
+                self.assertEqual([request[0] for request in requests], ["/chat/completions"])

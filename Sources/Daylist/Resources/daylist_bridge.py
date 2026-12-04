@@ -26,6 +26,7 @@ import threading
 import time
 import unicodedata
 from urllib.parse import parse_qs, unquote, urlsplit
+from custom_model import ChatCompletionModel
 from production_reviews import run_urls, task_from_notice, verify_candidates
 from scan_queue import ResumeScan
 from source_paging import PageError, linked_mailboxes, provider_error, slack_ref
@@ -262,7 +263,7 @@ def safe_link(url, source):
 def normalize_result(raw, selected, previous, observed_sources):
     """Check model output, ground scan statuses in real connector activity, retain IDs."""
     if not isinstance(raw, dict) or not isinstance(raw.get("tasks"), list) or not isinstance(raw.get("sources"), list):
-        raise BridgeError("Codex returned an invalid task list. Your saved list was kept.")
+        raise BridgeError("The AI provider returned an invalid task list. Your saved list was kept.")
     prior = {t["id"]: t for t in previous if isinstance(t, dict) and isinstance(t.get("id"), str)}
     tasks, seen, rejected = [], set(), set()
     for item in raw["tasks"][:100]:
@@ -838,6 +839,8 @@ def verify_deployments(server, request, cwd):
 
 
 def scan(server, request, cwd, probe=False):
+    inference = request.get("inference")
+    custom_model = ChatCompletionModel(inference) if inference is not None and not probe else None
     sources = [s for s in dict.fromkeys(request.get("sources", ["gmail", "slack"])) if s in SOURCE_NAMES]
     if not sources:
         raise BridgeError("Choose at least one source in Settings.")
@@ -880,6 +883,8 @@ def scan(server, request, cwd, probe=False):
     model_lock = threading.Lock()
     def infer(prompt, schema, reads=None):
         nonlocal model_server
+        if custom_model:
+            return custom_model.infer(prompt, schema, BASE_INSTRUCTIONS, reads)
         # An empty message check only lists recent matches. Concurrent sources
         # share one isolated inference process once there is something to review.
         with model_lock:

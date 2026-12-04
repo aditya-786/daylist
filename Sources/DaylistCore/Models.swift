@@ -180,17 +180,47 @@ public struct ScanResult: Codable, Sendable {
     public var isComplete: Bool { !sources.isEmpty && sources.allSatisfy { $0.status == "ok" } }
 }
 
+public struct CustomAIProvider: Codable, Equatable, Sendable {
+    public let baseURL: String
+    public let model: String
+    public var enabled = true
+    public var credentialID: UUID?
+
+    public init?(baseURL: String, model: String) {
+        let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let address = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !model.isEmpty, !address.contains(where: \.isWhitespace), !address.contains("\\"),
+              var url = URLComponents(string: address), let scheme = url.scheme?.lowercased(),
+              let host = url.host?.lowercased(), !host.isEmpty,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return nil }
+        let loopback = ["localhost", "127.0.0.1", "[::1]", "::1"].contains(host)
+        guard scheme == "https" || (scheme == "http" && loopback) else { return nil }
+        url.scheme = scheme
+        url.host = host
+        guard var normalized = url.url?.absoluteString else { return nil }
+        while normalized.hasSuffix("/") { normalized.removeLast() }
+        if normalized.hasSuffix("/chat/completions") {
+            normalized.removeLast("/chat/completions".count)
+        }
+        self.baseURL = normalized
+        self.model = model
+    }
+}
+
 public struct AppSettings: Codable, Sendable {
+    public static let defaultRefreshInterval = RefreshInterval(amount: 90, unit: .minutes)
+
     public var sources: [TaskSource] = [.gmail, .slack]
     public var scanHour: Int = 9
     public var scanMinute: Int = 0
-    public var refreshInterval: RefreshInterval?
+    public var refreshInterval: RefreshInterval? = AppSettings.defaultRefreshInterval
     public var connectionRefreshIntervals: [String: RefreshInterval]?
     public var lookbackDays: Int = 7
     public var automatic: Bool = true
     public var messageMonitoring: Bool? = true
     public var monitorsMessages: Bool { messageMonitoring ?? automatic }
     public var codexPath = ""
+    public var customAIProvider: CustomAIProvider?
     public var finishedSetup: Bool?
     public var selectedWorkspace: TaskWorkspace?
     public var darkMode: Bool?

@@ -4,7 +4,7 @@ Daylist turns action items from **Gmail, Slack, Jira Cloud, Google Calendar, and
 
 [Download Daylist for macOS](https://github.com/aditya-786/daylist/releases/latest/download/Daylist.dmg) · [Project website](https://aditya-786.github.io/daylist/) · [Release notes](https://github.com/aditya-786/daylist/releases) · [Plain-text project guide](docs/llms.txt)
 
-Daylist is free and released under the MIT License. It keeps tasks, settings, and refresh schedules on your Mac. Codex uses your ChatGPT sign-in to read approved sources and find action items online.
+Daylist is free and released under the MIT License. It keeps tasks, settings, and refresh schedules on your Mac. Codex uses your ChatGPT sign-in to read approved sources. Codex or your custom AI provider reviews that content to find action items.
 
 ## Install and connect
 
@@ -21,6 +21,17 @@ Daylist 0.11.2 and later check for updates at launch and once a day while runnin
 
 The Codex connection is shared with Codex: disabling a source in Daylist excludes it from scans and does not disconnect your account from Codex. Daylist never requests or copies Gmail/Slack/Jira access tokens.
 
+## AI provider
+
+Daylist uses Codex for task extraction by default. Under **Settings → AI provider**, choose **Custom endpoint** to use an OpenAI-compatible Chat Completions provider for task extraction. Codex still handles the connected apps and their sign-ins.
+
+| Provider | Base URL | Model |
+| --- | --- | --- |
+| OpenRouter | `https://openrouter.ai/api/v1` | The model ID shown in OpenRouter |
+| LiteLLM | `http://localhost:4000` for a local proxy | The model name configured in the proxy |
+
+Enter your provider's API key if required. Daylist stores the key in macOS Keychain and sends requests only to the configured endpoint. The endpoint receives selected source content for task extraction. Use a model that returns JSON and supports function calling for Jira, Google Calendar, and GitHub.
+
 ## Lists and rules
 
 Use the list switch in the sidebar or menu bar panel to choose **Personal**, **Work** or a custom list. Each list has its own open, snoozed, completed and dismissed tasks. Daylist remembers the selected list and light or dark appearance on this Mac.
@@ -33,7 +44,7 @@ Moving a task by hand takes precedence. Otherwise Daylist applies the first enab
 
 ## Daily behavior
 
-- In **Settings → Refresh schedule**, choose a daily time or a custom interval in minutes or hours for all selected sources. The default is 09:00 in the Mac's current time zone. Custom intervals are measured between full refresh starts, with one full refresh running at a time.
+- In **Settings → Refresh schedule**, choose a daily time or a custom interval in minutes or hours. New setups default to a full refresh every 90 minutes. A daily time uses the Mac's current time zone. Intervals are measured between full refresh starts, with one full refresh running at a time.
 - Expand a source in **Connections** to give it its own full-refresh interval. **App schedule** follows the default in Settings. Scheduled scans check the sources that are due, and a manual refresh checks every included source.
 - Catches up on launch, wake, or session activation if the latest scheduled scan was missed.
 - Enable **Launch Daylist at login** in Settings if you want Daylist to start when you sign in.
@@ -67,7 +78,7 @@ Gmail MIME bodies are converted to readable text locally. Daylist uses short exc
 
 `~/Library/Application Support/Daylist/state.json` stores tasks, evidence excerpts, settings, Done/Snooze decisions and scan progress. Progress contains identifiers, thread links, time bounds, opaque cursors and offsets with a digest for long text. Full message bodies are processed in memory. The directory is private to your user and the state file uses mode 0600 and atomic updates. Corrupt files are preserved. The Mac's filesystem protections apply.
 
-Every scan uses ephemeral Codex sessions. A local read gateway validates each tool against the selected source and the connector's read-only annotation. For Gmail and Slack, Daylist fetches specific pages in code and asks Codex to review the supplied text without tools. For the other sources, Codex can discover and invoke permitted reads through the gateway. Shell execution, agent delegation and direct model access to connectors are disabled. Codex handles authentication and its service-side data.
+Source reads use ephemeral Codex sessions. A local read gateway validates each tool against the selected source and the connector's read-only annotation. For Gmail and Slack, Daylist fetches specific pages in code and sends the text to the selected AI provider for review. For the other sources, the model can request permitted reads through the gateway. Shell execution, agent delegation, and direct model access to connectors are disabled. Codex handles connector authentication and its service-side data.
 
 ## Development
 

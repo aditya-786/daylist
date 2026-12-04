@@ -35,6 +35,7 @@ final class AppStore: ObservableObject {
     private let storage: StateFile
     private let diskWrites = DispatchQueue(label: "dev.daylist.state-writes", qos: .userInitiated)
     private let callBridge: BridgeCall
+    private let providerKeys: ProviderKeys
     private var canSave = true
     private var stateRevision: UInt64 = 0
     private var settingPreparedState = false
@@ -106,10 +107,12 @@ final class AppStore: ObservableObject {
         return "Daily at \(time)"
     }
 
-    init(arguments: [String] = ProcessInfo.processInfo.arguments, callBridge: @escaping BridgeCall = { command, data, path, batch, progress in
+    init(arguments: [String] = ProcessInfo.processInfo.arguments, providerKeys: ProviderKeys = .keychain,
+         callBridge: @escaping BridgeCall = { command, data, path, batch, progress in
         try await BridgeRunner().run(command: command, request: data, codex: path, batch: batch, progress: progress)
     }) {
         self.callBridge = callBridge
+        self.providerKeys = providerKeys
         previewMode = arguments.contains("--preview")
         allowAutomaticStart = !arguments.contains("--no-auto-scan")
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -291,6 +294,12 @@ final class AppStore: ObservableObject {
         persist()
     }
 
+    private struct InferenceRequest: Encodable, Sendable {
+        let baseURL: String
+        let model: String
+        let apiKey: String?
+    }
+
     private struct ScanRequest: Encodable {
         let sources: [TaskSource]
         let lookbackDays: Int
@@ -299,33 +308,40 @@ final class AppStore: ObservableObject {
         let messageWindows: [String: MessageWindow]
         let checkpoints: [String: SourceCheckpoint]
         let previousTasks: [TodoItem]
+        let inference: InferenceRequest?
     }
 
     private func scanPass(_ sources: [TaskSource], session: RefreshSession) async throws {
         let selected = Set(sources)
         let snapshot = saved
-        let request = try await Task.detached(priority: .userInitiated) {
-            var windows = [String: MessageWindow]()
-            var cutoffs = [String: Int]()
-            for item in session.pending where selected.contains(item.source) {
-                windows[item.source.rawValue] = item.messageWindow
-                if let through = item.through { cutoffs[item.source.rawValue] = Int(through.timeIntervalSince1970) }
-            }
-            let keys = Set(sources.map(\.rawValue))
-            let payload = ScanRequest(sources: sources, lookbackDays: session.lookbackDays,
-                                      through: Int(session.through.timeIntervalSince1970), sourceThrough: cutoffs,
-                                      messageWindows: windows,
-                                      checkpoints: (snapshot.checkpoints ?? [:]).filter { keys.contains($0.key) },
-                                      previousTasks: snapshot.tasks.filter { selected.contains($0.source) })
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            return try encoder.encode(payload)
-        }.value
-        try Task.checkCancellation()
         var finished = Set<TaskSource>()
         let result: ScanResult
         do {
-            let data = try await callBridge("scan", request, saved.settings.codexPath, { data in
+            let inference: InferenceRequest?
+            if let provider = snapshot.settings.customAIProvider, provider.enabled {
+                let key = try provider.credentialID.map { _ in try providerKeys.read(provider) }
+                inference = InferenceRequest(baseURL: provider.baseURL, model: provider.model, apiKey: key)
+            } else { inference = nil }
+            let request = try await Task.detached(priority: .userInitiated) {
+                var windows = [String: MessageWindow]()
+                var cutoffs = [String: Int]()
+                for item in session.pending where selected.contains(item.source) {
+                    windows[item.source.rawValue] = item.messageWindow
+                    if let through = item.through { cutoffs[item.source.rawValue] = Int(through.timeIntervalSince1970) }
+                }
+                let keys = Set(sources.map(\.rawValue))
+                let payload = ScanRequest(sources: sources, lookbackDays: session.lookbackDays,
+                                          through: Int(session.through.timeIntervalSince1970), sourceThrough: cutoffs,
+                                          messageWindows: windows,
+                                          checkpoints: (snapshot.checkpoints ?? [:]).filter { keys.contains($0.key) },
+                                          previousTasks: snapshot.tasks.filter { selected.contains($0.source) },
+                                          inference: inference)
+                let encoder = JSONEncoder()
+                encoder.dateEncodingStrategy = .iso8601
+                return try encoder.encode(payload)
+            }.value
+            try Task.checkCancellation()
+            let data = try await callBridge("scan", request, snapshot.settings.codexPath, { data in
                 let batch = try await Self.decodeScanResult(data)
                 let completed = Set(batch.finishedSources ?? []).subtracting(finished)
                 try await self.commit(batch, finished: completed)
@@ -617,6 +633,37 @@ final class AppStore: ObservableObject {
     }
 
     func updateSettings(_ change: (inout AppSettings) -> Void) { change(&saved.settings); persist() }
+
+    func setAIProvider(_ provider: CustomAIProvider?, apiKey: String, useSavedKey: Bool) throws {
+        guard !previewMode, canSave else { throw DaylistError.message("Daylist can’t save settings right now.") }
+        let previous = saved.settings.customAIProvider
+        var next = saved
+        var inserted: CustomAIProvider?
+        if var provider {
+            provider.enabled = true
+            let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard key.utf8.count <= 8192, key.utf8.allSatisfy({ (33...126).contains($0) }) else {
+                throw DaylistError.message("Enter an API key without spaces or line breaks.")
+            }
+            provider.credentialID = useSavedKey && previous?.baseURL == provider.baseURL ? previous?.credentialID : nil
+            if !key.isEmpty {
+                provider.credentialID = UUID()
+                try providerKeys.insert(provider, key)
+                inserted = provider
+            }
+            next.settings.customAIProvider = provider
+        } else {
+            next.settings.customAIProvider?.enabled = false
+        }
+        do { try save(next) }
+        catch {
+            if let inserted { providerKeys.remove(inserted) }
+            throw DaylistError.message("Daylist couldn’t save the AI provider settings.")
+        }
+        if let previous, previous.credentialID != next.settings.customAIProvider?.credentialID {
+            providerKeys.remove(previous)
+        }
+    }
 
     func selectWorkspace(_ selection: TaskWorkspace) {
         guard workspace != selection else { return }
