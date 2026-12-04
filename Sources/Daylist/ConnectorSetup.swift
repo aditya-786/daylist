@@ -36,8 +36,8 @@ struct ConnectorSetupCard: View {
         if store.signInProgress != nil { return "Sign in with ChatGPT" }
         switch store.connectorAccess {
         case .unchecked: return "Checking Codex"
-        case .needsCodex: return "Get Codex"
-        case .signedOut: return "Sign in with ChatGPT"
+        case .needsCodex: return "Install Codex to connect your apps"
+        case .signedOut: return "Sign in to connect your apps"
         case .ready: return "ChatGPT connected"
         case .unavailable: return "Check your Codex connection"
         }
@@ -48,7 +48,7 @@ struct ConnectorSetupCard: View {
         switch store.connectorAccess {
         case .unchecked: return "Daylist looks for Codex on this Mac and checks whether you’re signed in."
         case .needsCodex: return "Install ChatGPT for Mac or the standalone Codex CLI. Return to Daylist once it’s installed."
-        case .signedOut: return "Use the ChatGPT account you want to connect to Gmail, Slack, and your other apps."
+        case .signedOut: return "Sign in with ChatGPT to authorize Gmail, Slack, and other sources through Codex."
         case .ready: return "Connect the apps you use and turn on Include for the ones you want Daylist to scan."
         case .unavailable(let detail): return detail
         }
@@ -69,6 +69,7 @@ struct ConnectorSetupCard: View {
                 HStack(spacing: 9) {
                     Button("Sign in with ChatGPT", action: store.signIn)
                         .buttonStyle(DaylistButtonStyle(compact: true))
+                        .disabled(store.isCheckingConnections || store.isRefreshing)
                     chooseButton
                 }
             case .unchecked, .ready:

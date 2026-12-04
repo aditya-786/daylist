@@ -2,6 +2,10 @@ import importlib.util
 import base64
 import json
 from pathlib import Path
+from shlex import quote
+import subprocess
+from tempfile import TemporaryDirectory
+from textwrap import dedent
 import unittest
 import sys
 from unittest.mock import Mock, patch
@@ -59,6 +63,41 @@ class BridgeTests(unittest.TestCase):
         server.rpc.return_value = {"account": None}
         self.assertEqual(bridge.connections(server), {"signedIn": False, "connections": []})
         server.rpc.assert_called_once_with("account/read", {"refreshToken": False})
+
+    def test_connection_check_recognizes_chatgpt_with_a_custom_codex_model_provider(self):
+        with TemporaryDirectory() as directory:
+            codex = Path(directory) / "codex-fixture"
+            fixture = codex.with_suffix(".py")
+            fixture.write_text(dedent('''
+                import json
+                import sys
+
+                # A custom model provider hides the saved account unless the connector process selects OpenAI.
+                account = {"type": "chatgpt"} if 'model_provider="openai"' in sys.argv else None
+                responses = {
+                    "initialize": {},
+                    "account/read": {"account": account},
+                    "app/installed": {"apps": [
+                        {"id": "slack", "runtimeName": "Slack", "enabled": True, "callable": True},
+                    ]},
+                    "app/read": {"apps": []},
+                    "app/list": {"data": []},
+                }
+                for line in sys.stdin:
+                    message = json.loads(line)
+                    if "id" in message:
+                        print(json.dumps({"id": message["id"], "result": responses[message["method"]]}), flush=True)
+            '''))
+            codex.write_text(f'#!/bin/sh\nexec {quote(sys.executable)} -B {quote(str(fixture))} "$@"\n')
+            codex.chmod(0o700)
+            for command in ("connections", "sign-in"):
+                with self.subTest(command=command):
+                    run = subprocess.run([sys.executable, "-B", str(MODULE), command, "--codex", str(codex)],
+                                         input="{}", text=True, capture_output=True, check=True, timeout=6)
+                    result = json.loads(run.stdout)["result"]
+                    self.assertTrue(result["signedIn"])
+                    if command == "connections":
+                        self.assertTrue(next(row for row in result["connections"] if row["source"] == "slack")["connected"])
 
     def test_calendar_routes_only_evidence_attributable_to_one_account(self):
         tool = self.mailbox_tool("calendar")

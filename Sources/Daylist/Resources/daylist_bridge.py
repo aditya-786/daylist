@@ -1176,7 +1176,9 @@ def main():
             return 0
         # An empty private directory keeps unrelated repository instructions out of the scan.
         with tempfile.TemporaryDirectory(prefix="daylist-") as cwd:
-            server = AppServer(args.codex, cwd)
+            # A custom model provider can hide the stored ChatGPT account from account/read.
+            # This process reads connectors. Codex inference starts its own server with the user's model config.
+            server = AppServer(args.codex, cwd, {"model_provider": "openai"})
             if args.command == "connections":
                 result = connections(server)
             elif args.command == "sign-in":

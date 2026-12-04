@@ -14,8 +14,8 @@ The free download is ad-hoc signed. If macOS blocks the first launch, open **Sys
 
 Daylist 0.11.2 and later check for updates at launch and once a day while running. Use **Daylist → Check for Updates** or the menu bar’s options menu to check sooner. When an update is available, **Update…** opens Sparkle’s install and relaunch dialog. Public releases are available without a GitHub account. If you have 0.11.1, download and install the latest DMG once to enable future in-app updates.
 
-1. Daylist detects Codex from ChatGPT for Mac or the standalone CLI. **Get Codex** links to installation if it’s missing. [Codex CLI setup](https://learn.chatgpt.com/docs/cli)
-2. Daylist uses your existing Codex settings, including `~/.codex/config.toml` when present. If Codex already has a ChatGPT session, Daylist reuses it automatically. Choose **Sign in with ChatGPT** if prompted. [Codex configuration](https://learn.chatgpt.com/docs/config-file/config-reference) · [Codex authentication](https://learn.chatgpt.com/docs/auth)
+1. Daylist detects Codex from ChatGPT for Mac or the standalone CLI. **Install Codex to connect your apps** offers installation links. [Codex CLI setup](https://learn.chatgpt.com/docs/cli)
+2. Daylist reuses an existing ChatGPT session to access source apps. Choose **Sign in with ChatGPT** under **Connections** when prompted, even if you’ve already saved a custom model provider. The Codex AI option uses your model settings from `~/.codex/config.toml`. [Codex configuration](https://learn.chatgpt.com/docs/config-file/config-reference) · [Codex authentication](https://learn.chatgpt.com/docs/auth)
 3. Choose **Connect** beside an app to install or authorize it in ChatGPT. Daylist checks the connection again when you return. App availability depends on your account and workspace. [ChatGPT and Codex plugins](https://learn.chatgpt.com/docs/plugins)
 4. Turn on **Include** for the connected sources you want to scan, then choose **Find my to-dos**. Return to **Connections** any time to update your sources or list assignments.
 

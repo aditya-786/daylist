@@ -19,16 +19,13 @@ struct ConnectionsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if store.needsSetup || store.connectorAccess != .ready {
-                    ConnectorSetupCard()
-                }
                 if store.needsSetup {
                     SettingsCard(title: "AI provider", symbol: "sparkle") {
-                        Text("Codex connects your apps. Choose which AI reviews them for to-dos.")
-                            .font(.system(size: 12)).foregroundStyle(DaylistStyle.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                        AIProviderControls()
+                        AIProviderControls(summarizeSavedProvider: true)
                     }
+                }
+                if store.needsSetup || store.connectorAccess != .ready {
+                    ConnectorSetupCard()
                 }
                 if store.connectorAccess == .ready { directory }
                 Label("Daylist saves your tasks and settings on this Mac. Codex connects your apps, and your selected AI provider reviews content for to-dos.",

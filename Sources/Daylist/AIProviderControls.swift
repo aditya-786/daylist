@@ -4,6 +4,8 @@ import SwiftUI
 struct AIProviderControls: View {
     private enum Field: Hashable { case baseURL, model, apiKey }
 
+    var summarizeSavedProvider = false
+
     @EnvironmentObject private var store: AppStore
     @State private var useCustom = false
     @State private var baseURL = ""
@@ -11,7 +13,7 @@ struct AIProviderControls: View {
     @State private var apiKey = ""
     @State private var useSavedKey = true
     @State private var saveError: String?
-    @State private var lastSavedProvider: CustomAIProvider?
+    @State private var editingProvider = false
     @State private var testingConnection = false
     @State private var connectionResult: Result<Void, Error>?
     @State private var manualModel = false
@@ -40,12 +42,28 @@ struct AIProviderControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { providerChoices }
-                VStack(spacing: 10) { providerChoices }
-            }
+            if summarizeSavedProvider, !editingProvider, let provider = savedCustomProvider {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("Custom endpoint saved", systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(DaylistStyle.connected)
+                        Text(verbatim: provider.model)
+                            .font(.system(size: 12)).foregroundStyle(DaylistStyle.muted)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer(minLength: 0)
+                    Button("Edit provider") { editingProvider = true }
+                        .buttonStyle(DaylistButtonStyle(kind: .secondary, compact: true))
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { providerChoices }
+                    VStack(spacing: 10) { providerChoices }
+                }
 
-            if useCustom { customFields }
+                if useCustom { customFields }
+            }
 
             if hasChanges {
                 HStack(spacing: 12) {
@@ -207,12 +225,10 @@ struct AIProviderControls: View {
     private func savedProviderActions(_ provider: CustomAIProvider) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                if lastSavedProvider == provider {
-                    let message = provider.credentialID == nil
-                        ? "Connection settings saved on this Mac."
-                        : "Connection saved. Your API key is stored securely in macOS Keychain."
-                    providerStatus(message, symbol: "lock.circle.fill", color: DaylistStyle.connected)
-                }
+                let message = provider.credentialID == nil
+                    ? "Connection settings saved on this Mac."
+                    : "API key saved securely in macOS Keychain."
+                providerStatus(message, symbol: "lock.circle.fill", color: DaylistStyle.connected)
                 Spacer(minLength: 0)
                 Button {
                     connectionResult = nil
@@ -305,7 +321,7 @@ struct AIProviderControls: View {
         guard canSave else { return }
         do {
             try store.setAIProvider(useCustom ? draft : nil, apiKey: apiKey, useSavedKey: useSavedKey)
-            lastSavedProvider = useCustom ? configured : nil
+            editingProvider = false
             sync()
         } catch {
             saveError = error.localizedDescription
